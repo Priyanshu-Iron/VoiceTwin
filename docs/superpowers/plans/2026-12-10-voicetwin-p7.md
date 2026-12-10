@@ -68,14 +68,15 @@
 - `data class BenchCase(val engineId: String, val lang: Lang, val steps: Int, val text: String)`.
 - `data class BenchResult(val case: BenchCase, val status: String /* ok|skipped|failed */, val note: String = "", val coldLoadMs: Long = 0, val firstAudioMs: Long = 0, val totalMs: Long = 0, val audioSec: Double = 0.0, val rtf: Double = 0.0, val peakRssMb: Double = 0.0, val rssReset: Boolean = false, val similarity: Double = Double.NaN)`.
 - `interface BenchEnv`:
-  - `fun engine(id: String): VoiceCloneEngine`;
-  - `fun missing(id: String): List<String>`;
+  - `fun missing(engineId: String): List<String>`;
+  - `suspend fun acquireCold(engineId: String): VoiceCloneEngine` (unload all, then load; this is the timed span);
+  - `fun release()`;
   - `fun nowNanos(): Long`;
   - `fun resetPeakRss(): Boolean`;
   - `fun peakRssKb(): Long`;
-  - `suspend fun similarity(ref16k: FloatArray, out24k: FloatArray): Double`.
-- `class BenchRunner(env: BenchEnv) { fun run(cases: List<BenchCase>, refs: Map<Lang, ReferenceClip>, ref16k: Map<Lang, FloatArray>): Flow<BenchResult> }`.
-- `object BenchReport { fun csv(device: Map<String, String>, rows: List<BenchResult>): String; fun json(device: Map<String, String>, rows: List<BenchResult>): String }`.
+  - `suspend fun similarity(ref: ReferenceClip, out: FloatArray, outRate: Int): Double`.
+- `class BenchRunner(env: BenchEnv) { fun run(cases: List<BenchCase>, refs: Map<Lang, ReferenceClip>): Flow<BenchResult> }`. A case is skipped when the voice has no recording in its language.
+- `object BenchReport { HEADER; fun csv(device, rows): String; fun json(device, rows): String; fun parse(json): BenchFile }`.
 - `object BenchCases { fun defaults(): List<BenchCase> }`.
 
 - [ ] **Step 1: Write failing tests** (fake engine with a fake clock):
