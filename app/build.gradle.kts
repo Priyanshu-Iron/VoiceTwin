@@ -23,6 +23,7 @@ dependencies {
     implementation(project(":engine:zipvoice"))
     implementation(project(":engine:indicf5"))
     implementation(project(":text"))
+    implementation(project(":bench"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)

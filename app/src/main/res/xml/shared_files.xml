@@ -2,5 +2,6 @@
 <!-- Only generated, watermarked clips are ever exposed through the FileProvider. -->
 <paths>
     <cache-path name="share" path="share/" />
+    <cache-path name="bench" path="bench/" />
     <external-files-path name="saved" path="Music/VoiceTwin/" />
 </paths>

@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.voicetwin.bench.BenchRoute
 import com.voicetwin.createvoice.CreateVoiceRoute
 import com.voicetwin.detector.DetectorRoute
 import com.voicetwin.speak.SpeakRoute
@@ -29,6 +30,7 @@ object Routes {
     const val CREATE_VOICE = "create_voice"
     const val SPEAK = "speak/{voiceId}"
     const val DETECTOR = "detector"
+    const val BENCH = "bench"
     fun speak(voiceId: String) = "speak/$voiceId"
 }
 
@@ -41,6 +43,7 @@ fun VoiceTwinNavHost() {
                 Button(onClick = { nav.navigate(Routes.VOICES) }) { Text("My voices") }
                 Button(onClick = { nav.navigate(Routes.DETECTOR) }) { Text("Check a recording") }
                 Button(onClick = { nav.navigate(Routes.MODELS) }) { Text("Set up models") }
+                Button(onClick = { nav.navigate(Routes.BENCH) }) { Text("Benchmarks") }
                 Button(onClick = { nav.navigate(Routes.LICENSES) }) { Text("Licenses") }
             }
         }
@@ -64,6 +67,9 @@ fun VoiceTwinNavHost() {
         }
         composable(Routes.DETECTOR) {
             DetectorRoute(onBack = { nav.popBackStack() }, onOpenModels = { nav.navigate(Routes.MODELS) })
+        }
+        composable(Routes.BENCH) {
+            BenchRoute(onBack = { nav.popBackStack() }, onCreateVoice = { nav.navigate(Routes.VOICES) })
         }
         composable(Routes.SPEAK) {
             SpeakRoute(onBack = { nav.popBackStack() }, onOpenModels = { nav.navigate(Routes.MODELS) })
