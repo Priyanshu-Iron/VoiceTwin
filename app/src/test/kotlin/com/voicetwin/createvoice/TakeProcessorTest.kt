@@ -1,0 +1,133 @@
+package com.voicetwin.createvoice
+
+import com.voicetwin.asr.MissingModelException
+import com.voicetwin.engine.api.Lang
+import com.voicetwin.engine.api.SpeakerEmbedder
+import com.voicetwin.engine.api.SpeechDetector
+import com.voicetwin.engine.api.Transcriber
+import com.voicetwin.engine.api.Transcript
+import java.util.Random
+import javax.inject.Provider
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TakeProcessorTest {
+    private val sentence = "I agree that this app may copy my voice, and the morning train left the station early."
+
+    /** 48 kHz: 1 s near-silence, 4 s tone at [rms], 1 s near-silence. */
+    private fun raw(rms: Double = 0.1): FloatArray {
+        val rnd = Random(3)
+        val a = rms * sqrt(2.0)
+        return FloatArray(6 * 48000) { i ->
+            val tone = if (i in 48000 until 5 * 48000) a * sin(2 * PI * 200 * i / 48000) else 0.0
+            (tone + 1e-4 * rnd.nextGaussian()).toFloat()
+        }
+    }
+
+    private class FakeAsr(var text: String) : Transcriber {
+        var calls = 0
+        override suspend fun transcribe(samples: FloatArray, sr: Int, lang: Lang?): Transcript {
+            calls++
+            return Transcript(text, lang)
+        }
+    }
+
+    private class FakeSpk(var emb: FloatArray) : SpeakerEmbedder {
+        override suspend fun embed(samples16k: FloatArray) = emb
+    }
+
+    private val vad = object : SpeechDetector {
+        override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 80000) // 1.0–5.0 s
+    }
+
+    private fun processor(asr: Transcriber, spk: SpeakerEmbedder, d: SpeechDetector = vad, dispatcher: CoroutineDispatcher) =
+        TakeProcessor(Provider { d }, Provider { asr }, Provider { spk }, dispatcher)
+
+    private fun rms(x: FloatArray) = sqrt(x.sumOf { it.toDouble() * it } / x.size)
+
+    @Test
+    fun goodTake_accepted_refIs24kNormalised() = runTest {
+        val asr = FakeAsr("$sentence and today I want to talk about trains")
+        val out = processor(asr, FakeSpk(floatArrayOf(1f, 0f)), dispatcher = StandardTestDispatcher(testScheduler))
+            .process(raw(), Lang.EN, sentence, null)
+        val take = (out as TakeOutcome.Accepted).take
+        assertEquals(0.1, rms(take.ref24k), 0.001)
+        assertEquals(asr.text, take.refText)
+        assertEquals(0f, take.consentCer, 0f)
+        assertEquals(null, take.speakerSim)
+        assertEquals(Lang.EN, take.lang)
+        assertEquals(6 * 48000, take.raw48k.size)
+    }
+
+    @Test
+    fun trimKeepsMargins() = runTest {
+        val out = processor(FakeAsr(sentence), FakeSpk(floatArrayOf(1f)), dispatcher = StandardTestDispatcher(testScheduler))
+            .process(raw(), Lang.EN, sentence, null) as TakeOutcome.Accepted
+        // 0.9–5.1 s at 24 kHz
+        assertEquals(4.2 * 24000, out.take.ref24k.size.toDouble(), 2.0)
+    }
+
+    @Test
+    fun quietTake_rejectedBeforeAsr() = runTest {
+        val asr = FakeAsr(sentence)
+        val out = processor(asr, FakeSpk(floatArrayOf(1f)), dispatcher = StandardTestDispatcher(testScheduler))
+            .process(raw(rms = 0.001), Lang.EN, sentence, null)
+        assertEquals(listOf(RejectReason.TOO_QUIET), (out as TakeOutcome.Rejected).reasons)
+        assertEquals(0, asr.calls)
+    }
+
+    @Test
+    fun noSpeech_rejected() = runTest {
+        val silent = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = emptyList<IntRange>() }
+        val out = processor(FakeAsr(sentence), FakeSpk(floatArrayOf(1f)), silent, StandardTestDispatcher(testScheduler))
+            .process(raw(), Lang.EN, sentence, null)
+        assertEquals(listOf(RejectReason.NO_SPEECH), (out as TakeOutcome.Rejected).reasons)
+    }
+
+    @Test
+    fun wrongSentence_rejectedConsent_withCer() = runTest {
+        val out = processor(FakeAsr("the weather is lovely, let us go for a walk in the park today"), FakeSpk(floatArrayOf(1f)),
+            dispatcher = StandardTestDispatcher(testScheduler)).process(raw(), Lang.EN, sentence, null)
+        val r = out as TakeOutcome.Rejected
+        assertEquals(listOf(RejectReason.CONSENT_MISMATCH), r.reasons)
+        assertTrue(r.consentCer!! > 0.25f)
+        assertTrue(r.transcript!!.startsWith("the weather"))
+    }
+
+    @Test
+    fun secondTake_differentSpeaker_rejected() = runTest {
+        val out = processor(FakeAsr(sentence), FakeSpk(floatArrayOf(0f, 1f)), dispatcher = StandardTestDispatcher(testScheduler))
+            .process(raw(), Lang.EN, sentence, floatArrayOf(1f, 0f))
+        val r = out as TakeOutcome.Rejected
+        assertEquals(listOf(RejectReason.SPEAKER_MISMATCH), r.reasons)
+        assertEquals(0f, r.speakerSim!!, 1e-6f)
+    }
+
+    @Test
+    fun secondTake_sameSpeaker_accepted_simRecorded() = runTest {
+        val out = processor(FakeAsr(sentence), FakeSpk(floatArrayOf(0.9f, 0.1f)), dispatcher = StandardTestDispatcher(testScheduler))
+            .process(raw(), Lang.EN, sentence, floatArrayOf(1f, 0f))
+        val a = out as TakeOutcome.Accepted
+        assertTrue(a.take.speakerSim!! > 0.9f)
+        assertEquals(2, a.embedding.size)
+    }
+
+    @Test
+    fun missingModel_propagates() {
+        val p = TakeProcessor(Provider { throw MissingModelException(listOf("silero-vad")) }, Provider { FakeAsr(sentence) },
+            Provider { FakeSpk(floatArrayOf(1f)) }, Dispatchers.Unconfined)
+        assertThrows(MissingModelException::class.java) { runBlocking { p.process(raw(), Lang.EN, sentence, null) } }
+    }
+}

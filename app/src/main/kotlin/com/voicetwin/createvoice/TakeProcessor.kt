@@ -1,0 +1,72 @@
+package com.voicetwin.createvoice
+
+import com.voicetwin.audio.Preprocess
+import com.voicetwin.audio.QualityGate
+import com.voicetwin.audio.Resampler
+import com.voicetwin.engine.api.Lang
+import com.voicetwin.engine.api.SpeakerEmbedder
+import com.voicetwin.engine.api.SpeechDetector
+import com.voicetwin.engine.api.Transcriber
+import com.voicetwin.safety.ConsentMatcher
+import com.voicetwin.safety.SpeakerCheck
+import com.voicetwin.voices.NewTake
+import javax.inject.Provider
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+
+enum class RejectReason { NO_SPEECH, CLIPPING, TOO_QUIET, TOO_NOISY, TOO_SHORT, CONSENT_MISMATCH, SPEAKER_MISMATCH }
+
+sealed interface TakeOutcome {
+    class Accepted(val take: NewTake, val embedding: FloatArray) : TakeOutcome
+    data class Rejected(
+        val reasons: List<RejectReason>,
+        val transcript: String? = null,
+        val consentCer: Float? = null,
+        val speakerSim: Float? = null,
+    ) : TakeOutcome
+}
+
+/**
+ * One recorded take → gates → VAD trim → 24 kHz normalised reference → ASR → consent check →
+ * speaker check against the first take (design §8.3). Stops at the first stage that rejects.
+ */
+class TakeProcessor(
+    private val detector: Provider<SpeechDetector>,
+    private val transcriber: Provider<Transcriber>,
+    private val embedder: Provider<SpeakerEmbedder>,
+    private val compute: CoroutineDispatcher,
+) {
+    suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome =
+        withContext(compute) {
+            val x16 = Resampler.resample(raw48k, 48000, 16000)
+            val segs = detector.get().segments(x16)
+            val report = QualityGate.check(raw48k, x16, segs)
+            if (!report.ok) return@withContext TakeOutcome.Rejected(report.issues.map { RejectReason.valueOf(it.name) })
+
+            val span = Preprocess.speechSpan(segs, x16.size)
+            val trimmed16 = x16.copyOfRange(span.first, span.last + 1)
+            val from48 = span.first * 3
+            val to48 = minOf(raw48k.size, (span.last + 1) * 3)
+            val ref24k = Preprocess.normalizeRms(Resampler.resample(raw48k.copyOfRange(from48, to48), 48000, 24000))
+
+            val transcript = transcriber.get().transcribe(trimmed16, 16000, lang).text
+            val consent = ConsentMatcher.match(consentSentence, transcript)
+            if (!consent.passed) {
+                return@withContext TakeOutcome.Rejected(listOf(RejectReason.CONSENT_MISMATCH), transcript, consent.cer)
+            }
+
+            val emb = embedder.get().embed(trimmed16)
+            val sim = firstEmbedding?.let { SpeakerCheck.cosine(it, emb) }
+            if (sim != null && sim < SpeakerCheck.MIN_SIM) {
+                return@withContext TakeOutcome.Rejected(listOf(RejectReason.SPEAKER_MISMATCH), transcript, consent.cer, sim)
+            }
+            TakeOutcome.Accepted(
+                NewTake(
+                    lang = lang, ref24k = ref24k, raw48k = raw48k, refText = transcript, asrText = transcript,
+                    consentSentence = consentSentence, consentCer = consent.cer, speakerSim = sim,
+                    snrDb = report.snrDb, speechSec = report.speechSec,
+                ),
+                emb,
+            )
+        }
+}

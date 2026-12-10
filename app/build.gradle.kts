@@ -16,6 +16,10 @@ dependencies {
     implementation(project(":engine:api"))
     implementation(project(":core:native"))
     implementation(project(":core:models"))
+    implementation(project(":core:audio"))
+    implementation(project(":asr"))
+    implementation(project(":safety"))
+    implementation(project(":core:voices"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
@@ -27,6 +31,9 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
