@@ -50,15 +50,21 @@ class VoicesViewModel @Inject constructor(private val repo: VoiceRepository) : V
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VoicesRoute(onBack: () -> Unit, onCreate: () -> Unit, vm: VoicesViewModel = hiltViewModel()) {
+fun VoicesRoute(onBack: () -> Unit, onCreate: () -> Unit, onSpeak: (String) -> Unit, vm: VoicesViewModel = hiltViewModel()) {
     val voices by vm.voices.collectAsStateWithLifecycle()
     Scaffold(topBar = { TopAppBar(title = { Text("My voices") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) }) { pad ->
-        VoicesContent(voices, onCreate, vm::delete, Modifier.fillMaxSize().padding(pad))
+        VoicesContent(voices, onCreate, vm::delete, Modifier.fillMaxSize().padding(pad), onSpeak)
     }
 }
 
 @Composable
-fun VoicesContent(voices: List<VoiceProfile>, onCreate: () -> Unit, onDelete: (String) -> Unit, modifier: Modifier = Modifier) {
+fun VoicesContent(
+    voices: List<VoiceProfile>,
+    onCreate: () -> Unit,
+    onDelete: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onSpeak: (String) -> Unit = {},
+) {
     var confirm by remember { mutableStateOf<VoiceProfile?>(null) }
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Button(onCreate, Modifier.testTag("createVoice")) { Text("Create voice") } }
@@ -72,7 +78,10 @@ fun VoicesContent(voices: List<VoiceProfile>, onCreate: () -> Unit, onDelete: (S
                         Lang.entries.filter { it in v.refs }.forEach { Chip(it.name) }
                         if (v.consentVerified) Chip("Consent verified", Modifier.testTag("consent:${v.id}"))
                     }
-                    TextButton({ confirm = v }, Modifier.testTag("delete:${v.id}")) { Text("Delete") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ onSpeak(v.id) }, Modifier.testTag("speak:${v.id}")) { Text("Speak") }
+                        TextButton({ confirm = v }, Modifier.testTag("delete:${v.id}")) { Text("Delete") }
+                    }
                 }
             }
         }

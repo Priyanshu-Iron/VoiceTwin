@@ -46,4 +46,12 @@ class VoicesScreenTest {
         rule.onNodeWithTag("confirmDelete").performClick()
         assertEquals(listOf("v1"), deleted)
     }
+
+    @Test
+    fun speakButton_opensSpeak() {
+        var opened: String? = null
+        rule.setContent { VoiceTwinTheme { VoicesContent(listOf(voice), {}, {}, onSpeak = { opened = it }) } }
+        rule.onNodeWithTag("speak:v1").performClick()
+        assertEquals("v1", opened)
+    }
 }

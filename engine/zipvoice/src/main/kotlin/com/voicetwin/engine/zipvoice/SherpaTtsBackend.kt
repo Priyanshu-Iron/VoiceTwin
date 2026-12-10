@@ -33,10 +33,17 @@ class SherpaTtsBackend(variant: ZipVoiceVariant, files: Map<String, File>, numTh
             numSteps = req.numSteps
             speed = req.speed
             tokens = req.tokens
+            // Callback after every flow step (empty samples), so a cancel stops within one step
+            // instead of after the whole sentence (measured: 1.2 s vs 9.3 s at 16 steps).
+            extra = STEP_PROGRESS
         }
         val audio = tts.generateWithConfigAndCallback(req.text, cfg) { if (keepGoing()) 1 else 0 }
         return if (keepGoing()) audio.samples else FloatArray(0)
     }
 
     override fun release() = tts.release()
+
+    private companion object {
+        val STEP_PROGRESS = mapOf("step_progress" to "1")
+    }
 }

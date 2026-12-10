@@ -1,0 +1,76 @@
+package com.voicetwin.speak
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.voicetwin.audio.Resampler
+import com.voicetwin.audio.StreamPlayer
+import com.voicetwin.audio.Wav
+import com.voicetwin.engine.api.EngineHost
+import com.voicetwin.engine.api.Lang
+import com.voicetwin.engine.api.PackPaths
+import com.voicetwin.engine.api.ReferenceClip
+import com.voicetwin.engine.api.SynthParams
+import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.engine.zipvoice.ZipVoiceEngine
+import com.voicetwin.engine.zipvoice.ZipVoiceVariant
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The real Speak pipeline (host → engine → streaming player) with pushed models. */
+@RunWith(AndroidJUnit4::class)
+class SpeakPipelineRealTest {
+    private val root = File("/data/local/tmp/voicetwin")
+    private val paths = PackPaths { p, f -> File(root, "$p/$f").takeIf { it.canRead() } }
+    private val engines = LiveEngines(ZipVoiceEngine(ZipVoiceVariant.EN, paths), ZipVoiceEngine(ZipVoiceVariant.HI, paths))
+    private val host = EngineHost(mapOf(engines.en.id to { engines.en }, engines.hi.id to { engines.hi }))
+    private val synth = RealSynthesizer(host, StreamPlayer(), engines)
+    private val tmp = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+
+    private fun ref(name: String, lang: Lang): ReferenceClip {
+        val f = File(tmp, "spk_$name.wav")
+        Wav.write(f, Resampler.resample(Wav.read(File(root, "test/$name.wav")).samples, 16000, 24000), 24000)
+        val text = File(root, "test/$name.txt").readText().trim()
+        return ReferenceClip(lang, f.absolutePath, if (lang == Lang.EN) text.lowercase() else text)
+    }
+
+    private fun voice() = VoiceProfile("t", "Test", mapOf(Lang.EN to ref("en", Lang.EN), Lang.HI to ref("hi", Lang.HI)), 1L, true)
+
+    @Test
+    fun speaksBothLanguages_switchingEngines() = runBlocking {
+        assumeTrue(synth.missingPacks(Lang.EN).isEmpty() && synth.missingPacks(Lang.HI).isEmpty())
+        val v = voice()
+        val en = synth.speak(v, Lang.EN, "Hello there. Good night.", SynthParams(4)).toList()
+        assertEquals(listOf(SpeakEvent.Sentence(0, 2), SpeakEvent.Sentence(1, 2), SpeakEvent.Done), en)
+        assertEquals("zipvoice-en", host.loadedId)
+        val hi = synth.speak(v, Lang.HI, "नमस्ते।", SynthParams(4)).toList()
+        assertEquals(listOf(SpeakEvent.Sentence(0, 1), SpeakEvent.Done), hi)
+        assertEquals("dhvaani-hi", host.loadedId)
+        synth.release()
+        assertEquals(null, host.loadedId)
+    }
+
+    @Test
+    fun cancel_midSpeech_stopsWithinAStep() = runBlocking {
+        assumeTrue(synth.missingPacks(Lang.EN).isEmpty())
+        val v = voice()
+        val job = launch(Dispatchers.Default) {
+            synth.speak(v, Lang.EN, "This is a long sentence that keeps going for quite a while. And another one.", SynthParams(16)).toList()
+        }
+        delay(3000)
+        val t0 = System.nanoTime()
+        job.cancelAndJoin()
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("cancel took $ms ms", ms < 1500)
+        synth.release()
+    }
+}

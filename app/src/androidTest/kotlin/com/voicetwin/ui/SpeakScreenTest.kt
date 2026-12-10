@@ -1,0 +1,96 @@
+package com.voicetwin.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.voicetwin.engine.api.Lang
+import com.voicetwin.engine.api.ReferenceClip
+import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.speak.SpeakActions
+import com.voicetwin.speak.SpeakContent
+import com.voicetwin.speak.SpeakPhase
+import com.voicetwin.speak.SpeakUi
+import com.voicetwin.speak.StepsPreset
+import com.voicetwin.ui.theme.VoiceTwinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SpeakScreenTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val voice = VoiceProfile("v1", "Priya", mapOf(Lang.EN to ReferenceClip(Lang.EN, "/e.wav", "hi")), 1L, true)
+
+    private class Recorder : SpeakActions {
+        val log = mutableListOf<String>()
+        override fun setText(t: String) { log += "text:$t" }
+        override fun setPreset(p: StepsPreset) { log += "preset:${p.name}" }
+        override fun setSpeed(s: Float) { log += "speed" }
+        override fun speak() { log += "speak" }
+        override fun cancel() { log += "cancel" }
+        override fun openModels() { log += "models" }
+        override fun dismiss() { log += "dismiss" }
+    }
+
+    private fun show(ui: SpeakUi, a: SpeakActions = Recorder()) = rule.setContent { VoiceTwinTheme { SpeakContent(ui, a) } }
+
+    @Test
+    fun idle_showsTextPresetsAndSpeak() {
+        val a = Recorder()
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = ""), a)
+        rule.onNodeWithTag("text").performTextInput("Hello")
+        rule.onNodeWithTag("preset:QUALITY").performClick()
+        rule.onNodeWithTag("speed").assertIsDisplayed()
+        assertEquals(listOf("text:Hello", "preset:QUALITY"), a.log)
+    }
+
+    @Test
+    fun idle_emptyText_speakDisabled() {
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = " "))
+        rule.onNodeWithTag("speak").assertIsNotEnabled()
+    }
+
+    @Test
+    fun speaking_showsProgressAndCancel() {
+        val a = Recorder()
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Speaking(1, 3), text = "a. b. c."), a)
+        rule.onNodeWithTag("progress").assertIsDisplayed()
+        rule.onNodeWithText("Speaking sentence 1 of 3").assertIsDisplayed()
+        rule.onNodeWithTag("cancel").performClick()
+        assertEquals(listOf("cancel"), a.log)
+    }
+
+    @Test
+    fun speaking_beforeFirstSentence_showsPreparing() {
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Speaking(0, 2), text = "a. b."))
+        rule.onNodeWithText("Preparing the first sentence…").assertIsDisplayed()
+    }
+
+    @Test
+    fun missingModels_showsSetup() {
+        val a = Recorder()
+        show(SpeakUi(voice = voice, phase = SpeakPhase.MissingModels(listOf("dhvaani-hi"))), a)
+        rule.onNodeWithTag("missingPacks").assertIsDisplayed()
+        rule.onNodeWithTag("setupModels").performClick()
+        assertEquals(listOf("models"), a.log)
+    }
+
+    @Test
+    fun message_isShown() {
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = "🙂", message = "Nothing to speak"))
+        rule.onNodeWithTag("message").assertIsDisplayed()
+    }
+
+    @Test
+    fun noVoice_showsNotFound() {
+        show(SpeakUi(phase = SpeakPhase.NoVoice))
+        rule.onNodeWithText("This voice no longer exists.").assertIsDisplayed()
+    }
+}

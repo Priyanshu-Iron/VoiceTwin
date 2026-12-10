@@ -20,6 +20,8 @@ dependencies {
     implementation(project(":asr"))
     implementation(project(":safety"))
     implementation(project(":core:voices"))
+    implementation(project(":engine:zipvoice"))
+    implementation(project(":text"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
