@@ -9,8 +9,6 @@ import com.voicetwin.engine.api.Transcriber
 import com.voicetwin.engine.api.Transcript
 import java.io.Closeable
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -20,10 +18,10 @@ import kotlinx.coroutines.withContext
  * is only echoed in the result.
  */
 class OmniAsrTranscriber internal constructor(private val model: String, private val tokens: String) : Transcriber, Closeable {
-    private val mutex = Mutex()
+    private val guard = NativeGuard()
     private var recognizer: OfflineRecognizer? = null
 
-    override suspend fun transcribe(samples: FloatArray, sr: Int, lang: Lang?): Transcript = mutex.withLock {
+    override suspend fun transcribe(samples: FloatArray, sr: Int, lang: Lang?): Transcript = guard.use(::releaseNative) {
         require(sr == 16000) { "ASR needs 16 kHz input, got $sr" }
         withContext(Dispatchers.Default) {
             val rec = recognizer ?: OfflineRecognizer(
@@ -47,7 +45,9 @@ class OmniAsrTranscriber internal constructor(private val model: String, private
         }
     }
 
-    override fun close() {
+    override fun close() = guard.close(::releaseNative)
+
+    private fun releaseNative() {
         recognizer?.release()
         recognizer = null
     }
