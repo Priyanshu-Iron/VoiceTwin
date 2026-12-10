@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -46,6 +48,7 @@ interface SpeakActions {
     fun dismiss()
     fun save()
     fun share()
+    fun setHighQuality(on: Boolean)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +78,7 @@ fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel 
             override fun dismiss() = vm.dismiss()
             override fun save() = vm.save()
             override fun share() = vm.share()
+            override fun setHighQuality(on: Boolean) = vm.setHighQuality(on)
         }
     }
     Scaffold(
@@ -118,7 +122,22 @@ fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
                     }
                 }
                 if (ui.preset == null) {
-                    Text("Default: Fast for English, Balanced for Hindi.", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        if (ui.highQuality) "Default: Fast for English, Quality for Hindi." else "Default: Fast for English, Balanced for Hindi.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Switch(
+                        checked = ui.highQuality,
+                        onCheckedChange = a::setHighQuality,
+                        enabled = !speaking,
+                        modifier = Modifier.testTag("hq"),
+                    )
+                    Column {
+                        Text("High quality Hindi (slow)")
+                        Text("IndicF5: richer Hindi, many times slower. Needs its imported pack.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 Text("Speed ${"%.1f".format(ui.speed)}×", style = MaterialTheme.typography.labelLarge)
                 Slider(

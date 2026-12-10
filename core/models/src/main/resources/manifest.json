@@ -106,6 +106,34 @@
       ]
     },
     {
+      "id": "indicf5-hi",
+      "engine": "hi-hq",
+      "title": "High quality Hindi voice cloning (IndicF5 int8, slow)",
+      "license": "MIT on the model card (gated; ai4bharat/IndicF5); may derive from CC-BY-NC F5-TTS base weights",
+      "licenseUrl": "https://huggingface.co/ai4bharat/IndicF5",
+      "nonCommercial": true,
+      "gated": true,
+      "importOnly": true,
+      "downloads": [],
+      "files": [
+        {
+          "path": "indicf5_mel.onnx",
+          "sha256": "320c3b3cb210690005d125453b8cc3afd9aabce4db5a803cdf211f9e1bffb850",
+          "size": 13012719
+        },
+        {
+          "path": "indicf5_step_int8.onnx",
+          "sha256": "191a4def89685dfba7e466eef37ebd8d277d2aa6f6f85a125d7f91a02521db3d",
+          "size": 364439741
+        },
+        {
+          "path": "vocab.txt",
+          "sha256": "d3a5ff6aac12ea4fb50628a66a97b20c1e83b9e5ca356e5afae17b511cda96df",
+          "size": 11283
+        }
+      ]
+    },
+    {
       "id": "asr-omni",
       "engine": "asr",
       "title": "Speech recognition, Hindi + English (Omnilingual ASR 300M int8)",

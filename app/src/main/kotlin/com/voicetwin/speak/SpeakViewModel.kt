@@ -36,8 +36,10 @@ sealed interface SpeakPhase {
 data class SpeakUi(
     val voice: VoiceProfile? = null,
     val text: String = "",
-    /** null = the language default (English Fast 4, Hindi Balanced 8; design §8.4). */
+    /** null = the language default (English Fast 4, Hindi Balanced 8, IndicF5 Quality 16; design §8.4). */
     val preset: StepsPreset? = null,
+    /** Hindi through IndicF5 ("High quality (slow)") instead of DhVaani. */
+    val highQuality: Boolean = false,
     val speed: Float = 1f,
     val phase: SpeakPhase = SpeakPhase.Loading,
     val message: String? = null,
@@ -86,6 +88,7 @@ class SpeakViewModel @Inject constructor(
     fun setText(t: String) = _ui.update { it.copy(text = t, message = null, info = null) }
     fun setPreset(p: StepsPreset) = _ui.update { it.copy(preset = p) }
     fun setSpeed(s: Float) = _ui.update { it.copy(speed = s.coerceIn(MIN_SPEED, MAX_SPEED)) }
+    fun setHighQuality(on: Boolean) = _ui.update { it.copy(highQuality = on) }
     fun dismiss() = _ui.update { if (it.phase is SpeakPhase.Failed || it.phase is SpeakPhase.MissingModels) it.copy(phase = SpeakPhase.Idle) else it }
 
     fun speak() {
@@ -102,19 +105,24 @@ class SpeakViewModel @Inject constructor(
             _ui.update { it.copy(phase = SpeakPhase.Failed("This voice has no ${if (lang == Lang.HI) "Hindi" else "English"} recording.")) }
             return
         }
-        val missing = langs.flatMap { synth.missingPacks(it) }.distinct()
+        val hq = u.highQuality
+        val missing = langs.flatMap { synth.missingPacks(it, hq) }.distinct()
         if (missing.isNotEmpty()) {
             _ui.update { it.copy(phase = SpeakPhase.MissingModels(missing)) }
             return
         }
         val paramsFor = { lang: Lang ->
-            val preset = u.preset ?: if (lang == Lang.EN) StepsPreset.FAST else StepsPreset.BALANCED
+            val preset = u.preset ?: when {
+                lang == Lang.EN -> StepsPreset.FAST
+                hq -> StepsPreset.QUALITY
+                else -> StepsPreset.BALANCED
+            }
             SynthParams(preset.steps, u.speed)
         }
         _ui.update { it.copy(phase = SpeakPhase.Speaking(0, plan.sumOf { p -> p.sentences }), message = null, info = null, canSave = false) }
         job = viewModelScope.launch {
             try {
-                synth.speak(voice, plan, paramsFor).collect { e ->
+                synth.speak(voice, plan, paramsFor, hq).collect { e ->
                     when (e) {
                         is SpeakEvent.Sentence -> _ui.update { it.copy(phase = SpeakPhase.Speaking(e.index + 1, e.count)) }
                         SpeakEvent.Done -> _ui.update { it.copy(phase = SpeakPhase.Idle) }

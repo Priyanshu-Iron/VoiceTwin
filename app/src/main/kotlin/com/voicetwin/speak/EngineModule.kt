@@ -2,6 +2,7 @@ package com.voicetwin.speak
 
 import com.voicetwin.engine.api.EngineHost
 import com.voicetwin.engine.api.PackPaths
+import com.voicetwin.engine.indicf5.IndicF5Engine
 import com.voicetwin.engine.zipvoice.ZipVoiceEngine
 import com.voicetwin.engine.zipvoice.ZipVoiceVariant
 import com.voicetwin.nativelib.OrtSessionFactory
@@ -21,10 +22,14 @@ import javax.inject.Singleton
 object EngineModule {
     @Provides @Singleton
     fun liveEngines(paths: PackPaths): LiveEngines =
-        LiveEngines(en = ZipVoiceEngine(ZipVoiceVariant.EN, paths), hi = ZipVoiceEngine(ZipVoiceVariant.HI, paths))
+        LiveEngines(
+            en = ZipVoiceEngine(ZipVoiceVariant.EN, paths),
+            hi = ZipVoiceEngine(ZipVoiceVariant.HI, paths),
+            hiHq = IndicF5Engine(paths),
+        )
 
     @Provides @Singleton
-    fun engineHost(e: LiveEngines): EngineHost = EngineHost(mapOf(e.en.id to { e.en }, e.hi.id to { e.hi }))
+    fun engineHost(e: LiveEngines): EngineHost = EngineHost(e.factories())
 
     @Provides
     fun synthesizer(s: RealSynthesizer): Synthesizer = s

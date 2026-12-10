@@ -11,6 +11,7 @@ import com.voicetwin.engine.api.PackPaths
 import com.voicetwin.engine.api.ReferenceClip
 import com.voicetwin.engine.api.SynthParams
 import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.engine.indicf5.IndicF5Engine
 import com.voicetwin.engine.zipvoice.ZipVoiceEngine
 import com.voicetwin.engine.zipvoice.ZipVoiceVariant
 import com.voicetwin.nativelib.OrtSessionFactory
@@ -38,8 +39,8 @@ import org.junit.runner.RunWith
 class SpeakPipelineRealTest {
     private val root = File("/data/local/tmp/voicetwin")
     private val paths = PackPaths { p, f -> File(root, "$p/$f").takeIf { it.canRead() } }
-    private val engines = LiveEngines(ZipVoiceEngine(ZipVoiceVariant.EN, paths), ZipVoiceEngine(ZipVoiceVariant.HI, paths))
-    private val host = EngineHost(mapOf(engines.en.id to { engines.en }, engines.hi.id to { engines.hi }))
+    private val engines = LiveEngines(ZipVoiceEngine(ZipVoiceVariant.EN, paths), ZipVoiceEngine(ZipVoiceVariant.HI, paths), IndicF5Engine(paths))
+    private val host = EngineHost(engines.factories())
     private val synth = RealSynthesizer(host, StreamPlayer(), engines, Watermarker { AudioSealPack.model(paths, OrtSessionFactory()) }, paths)
     private val tmp = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
 
@@ -100,6 +101,20 @@ class SpeakPipelineRealTest {
         assertEquals(24000, out.sampleRate)
         val r = WatermarkDetector { AudioSealPack.model(paths, OrtSessionFactory()) }.detect(out.samples, out.sampleRate)
         android.util.Log.i("WatermarkRT", "pipeline p=${r.probability} msg=0x${r.message.toString(16)} n=${out.samples.size}")
+        assertTrue("p=${r.probability}", r.probability > 0.9f)
+        assertEquals(AppId.VALUE, r.message)
+        synth.release()
+    }
+
+    @Test
+    fun highQualityHindi_usesIndicF5_andIsWatermarked() = runBlocking {
+        assumeTrue(synth.missingPacks(Lang.HI, highQuality = true).isEmpty())
+        val events = synth.speak(voice(), listOf(Utterance(Lang.HI, "नमस्ते।", 1)), { SynthParams(4) }, highQuality = true).toList()
+        assertEquals(listOf(SpeakEvent.Sentence(0, 1), SpeakEvent.Done), events)
+        assertEquals("indicf5-hi", host.loadedId)
+        val out = checkNotNull(synth.lastOutput())
+        val r = WatermarkDetector { AudioSealPack.model(paths, OrtSessionFactory()) }.detect(out.samples, out.sampleRate)
+        android.util.Log.i("WatermarkRT", "indicf5 pipeline p=${r.probability} msg=0x${r.message.toString(16)} n=${out.samples.size}")
         assertTrue("p=${r.probability}", r.probability > 0.9f)
         assertEquals(AppId.VALUE, r.message)
         synth.release()

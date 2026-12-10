@@ -45,15 +45,21 @@ class SpeakViewModelTest {
 
     private class FakeSynth : Synthesizer {
         var missing = emptyMap<Lang, List<String>>()
+        var missingHq = emptyList<String>()
+        val hqFlags = mutableListOf<Boolean>()
         val calls = mutableListOf<Pair<List<Utterance>, (Lang) -> SynthParams>>()
         val missingAsked = mutableListOf<Lang>()
         var events: (List<Utterance>) -> Flow<SpeakEvent> = { flow { emit(SpeakEvent.Sentence(0, 1)); emit(SpeakEvent.Done) } }
         var released = false
         var output: Pcm? = null
         override fun lastOutput(): Pcm? = output
-        override fun missingPacks(lang: Lang): List<String> { missingAsked += lang; return missing[lang].orEmpty() }
-        override fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<SpeakEvent> {
+        override fun missingPacks(lang: Lang, highQuality: Boolean): List<String> {
+            missingAsked += lang
+            return missing[lang].orEmpty() + if (highQuality && lang == Lang.HI) missingHq else emptyList()
+        }
+        override fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams, highQuality: Boolean): Flow<SpeakEvent> {
             calls += plan to paramsFor
+            hqFlags += highQuality
             return events(plan)
         }
         override fun release() { released = true }
@@ -319,5 +325,37 @@ class SpeakViewModelTest {
         vm.speak(); advanceUntilIdle()
         assertEquals(SpeakPhase.MissingModels(listOf("audioseal")), vm.ui.value.phase)
         assertTrue(synth.calls.isEmpty())
+    }
+
+    @Test
+    fun hq_routesHindiToIndicF5_default16() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        vm.setHighQuality(true)
+        vm.setText("आज मौसम अच्छा है। Good morning.")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(listOf(true), synth.hqFlags)
+        val params = synth.calls.single().second
+        assertEquals(16, params(Lang.HI).numSteps)
+        assertEquals(4, params(Lang.EN).numSteps)
+    }
+
+    @Test
+    fun hq_off_byDefault() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        assertFalse(vm.ui.value.highQuality)
+        vm.setText("आज मौसम अच्छा है।")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(listOf(false), synth.hqFlags)
+        assertEquals(8, synth.calls.single().second(Lang.HI).numSteps)
+    }
+
+    @Test
+    fun hq_missingPack_showsMissing() = runTest(main) {
+        synth.missingHq = listOf("indicf5-hi")
+        val vm = vm(); advanceUntilIdle()
+        vm.setHighQuality(true)
+        vm.setText("आज मौसम अच्छा है।")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(SpeakPhase.MissingModels(listOf("indicf5-hi")), vm.ui.value.phase)
     }
 }

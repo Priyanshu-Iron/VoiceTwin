@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":safety"))
     implementation(project(":core:voices"))
     implementation(project(":engine:zipvoice"))
+    implementation(project(":engine:indicf5"))
     implementation(project(":text"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

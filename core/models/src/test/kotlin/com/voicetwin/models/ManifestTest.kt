@@ -21,4 +21,11 @@ class ManifestTest {
             p.files.forEach { assertTrue("${p.id} unsafe path ${it.path}", !it.path.contains("..")) }
         }
     }
+
+    @Test
+    fun indicf5Pack_isImportOnlyGatedNonCommercial() {
+        val p = Manifest.load().packs.single { it.id == "indicf5-hi" }
+        assertTrue(p.importOnly && p.gated && p.nonCommercial)
+        assertEquals(setOf("indicf5_mel.onnx", "indicf5_step_int8.onnx", "vocab.txt"), p.files.map { it.path }.toSet())
+    }
 }

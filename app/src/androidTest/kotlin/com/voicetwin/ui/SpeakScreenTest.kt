@@ -39,6 +39,7 @@ class SpeakScreenTest {
         override fun dismiss() { log += "dismiss" }
         override fun save() { log += "save" }
         override fun share() { log += "share" }
+        override fun setHighQuality(on: Boolean) { log += "hq:$on" }
     }
 
     private fun show(ui: SpeakUi, a: SpeakActions = Recorder()) = rule.setContent { VoiceTwinTheme { SpeakContent(ui, a) } }
@@ -111,5 +112,14 @@ class SpeakScreenTest {
         rule.onNodeWithTag("share").performClick()
         rule.onNodeWithText("Saved to Music/VoiceTwin").assertIsDisplayed()
         assertEquals(listOf("save", "share"), a.log)
+    }
+
+    @Test
+    fun hqSwitch_toggles() {
+        val a = Recorder()
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = "नमस्ते", highQuality = false), a)
+        rule.onNodeWithText("High quality Hindi (slow)").assertIsDisplayed()
+        rule.onNodeWithTag("hq").performClick()
+        assertEquals(listOf("hq:true"), a.log)
     }
 }

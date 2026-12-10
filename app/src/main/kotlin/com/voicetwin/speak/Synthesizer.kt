@@ -6,7 +6,9 @@ import com.voicetwin.engine.api.EngineHost
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.PackPaths
 import com.voicetwin.engine.api.SynthParams
+import com.voicetwin.engine.api.VoiceCloneEngine
 import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.engine.indicf5.IndicF5Engine
 import com.voicetwin.engine.zipvoice.ZipVoiceEngine
 import com.voicetwin.safety.AudioSealPack
 import com.voicetwin.safety.Watermarker
@@ -27,17 +29,31 @@ sealed interface SpeakEvent {
 
 /** A text plan → voice-cloned speech on the speaker. Cancelling the flow stops generation and playback. */
 interface Synthesizer {
-    fun missingPacks(lang: Lang): List<String>
-    fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<SpeakEvent>
+    /** Packs needed to speak [lang]; with [highQuality], Hindi uses IndicF5 instead of DhVaani. */
+    fun missingPacks(lang: Lang, highQuality: Boolean = false): List<String>
+    fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams, highQuality: Boolean = false): Flow<SpeakEvent>
 
     /** Everything the last [speak] produced so far (watermarked, as played), or null if nothing yet. */
     fun lastOutput(): Pcm?
     fun release()
 }
 
-/** The live engines, one per language (P3: ZipVoice-EN and DhVaani-HI). */
-class LiveEngines(val en: ZipVoiceEngine, val hi: ZipVoiceEngine) {
-    fun forLang(lang: Lang): ZipVoiceEngine = if (lang == Lang.HI) hi else en
+/** The engines: ZipVoice-EN, DhVaani-HI (live) and IndicF5-HI ("High quality", slow). */
+class LiveEngines(val en: ZipVoiceEngine, val hi: ZipVoiceEngine, val hiHq: IndicF5Engine) {
+    fun forLang(lang: Lang, highQuality: Boolean = false): VoiceCloneEngine = when {
+        lang == Lang.EN -> en
+        highQuality -> hiHq
+        else -> hi
+    }
+
+    fun missing(lang: Lang, highQuality: Boolean = false): List<String> = when {
+        lang == Lang.EN -> en.missing()
+        highQuality -> hiHq.missing()
+        else -> hi.missing()
+    }
+
+    /** EngineHost factories for every engine id. */
+    fun factories(): Map<String, () -> VoiceCloneEngine> = mapOf(en.id to { en }, hi.id to { hi }, hiHq.id to { hiHq })
 }
 
 class RealSynthesizer @Inject constructor(
@@ -51,8 +67,8 @@ class RealSynthesizer @Inject constructor(
     private var outputRate = 0
 
     /** The language's engine packs, plus AudioSeal: nothing is spoken without the watermark (design §8.5). */
-    override fun missingPacks(lang: Lang): List<String> =
-        engines.forLang(lang).missing() + (if (AudioSealPack.isInstalled(paths)) emptyList() else listOf(AudioSealPack.ID))
+    override fun missingPacks(lang: Lang, highQuality: Boolean): List<String> =
+        engines.missing(lang, highQuality) + (if (AudioSealPack.isInstalled(paths)) emptyList() else listOf(AudioSealPack.ID))
 
     override fun lastOutput(): Pcm? = synchronized(output) {
         if (output.isEmpty()) return null
@@ -63,14 +79,14 @@ class RealSynthesizer @Inject constructor(
     }
 
     /** Speaks each utterance with its language's engine (EngineHost swaps them), in order. */
-    override fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<SpeakEvent> = channelFlow {
+    override fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams, highQuality: Boolean): Flow<SpeakEvent> = channelFlow {
         synchronized(output) { output.clear() }
         val counts = plan.map { Sentences.split(it.text).size }
         val total = counts.sum()
         var offset = 0
         for ((k, u) in plan.withIndex()) {
             val ref = checkNotNull(voice.promptFor(u.lang)) { "voice has no ${u.lang.name} recording" }
-            val engine = host.acquire(engines.forLang(u.lang).id)
+            val engine = host.acquire(engines.forLang(u.lang, highQuality).id)
             val base = offset
             val rate = engine.sampleRate
             val marked = engine.synthesize(u.text, ref, paramsFor(u.lang))
