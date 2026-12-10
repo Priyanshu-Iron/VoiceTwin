@@ -6,6 +6,8 @@ import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.engine.api.ReferenceClip
 import com.voicetwin.engine.api.SynthParams
 import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.text.TextPlanner
+import com.voicetwin.text.Utterance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -39,28 +41,30 @@ class SpeakViewModelTest {
 
     private class FakeSynth : Synthesizer {
         var missing = emptyMap<Lang, List<String>>()
-        val calls = mutableListOf<Triple<Lang, String, SynthParams>>()
-        var events: (Lang) -> Flow<SpeakEvent> = { flow { emit(SpeakEvent.Sentence(0, 1)); emit(SpeakEvent.Done) } }
+        val calls = mutableListOf<Pair<List<Utterance>, (Lang) -> SynthParams>>()
+        val missingAsked = mutableListOf<Lang>()
+        var events: (List<Utterance>) -> Flow<SpeakEvent> = { flow { emit(SpeakEvent.Sentence(0, 1)); emit(SpeakEvent.Done) } }
         var released = false
-        override fun missingPacks(lang: Lang) = missing[lang].orEmpty()
-        override fun speak(voice: VoiceProfile, lang: Lang, text: String, params: SynthParams): Flow<SpeakEvent> {
-            calls += Triple(lang, text, params)
-            return events(lang)
+        override fun missingPacks(lang: Lang): List<String> { missingAsked += lang; return missing[lang].orEmpty() }
+        override fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<SpeakEvent> {
+            calls += plan to paramsFor
+            return events(plan)
         }
         override fun release() { released = true }
     }
 
     private val voices = MutableStateFlow(listOf(voice))
     private val synth = FakeSynth()
-    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth)
+    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner())
 
     @Test
     fun speak_devanagari_usesHi_balanced8() = runTest(main) {
         val vm = vm(); advanceUntilIdle()
         vm.setText("आज मौसम अच्छा है।")
         vm.speak(); advanceUntilIdle()
-        assertEquals(Lang.HI, synth.calls.single().first)
-        assertEquals(8, synth.calls.single().third.numSteps)
+        val (plan, params) = synth.calls.single()
+        assertEquals(Lang.HI, plan.single().lang)
+        assertEquals(8, params(Lang.HI).numSteps)
         assertEquals(SpeakPhase.Idle, vm.ui.value.phase)
     }
 
@@ -70,10 +74,10 @@ class SpeakViewModelTest {
         vm.setText("Good morning.")
         vm.setSpeed(1.2f)
         vm.speak(); advanceUntilIdle()
-        val (lang, _, p) = synth.calls.single()
-        assertEquals(Lang.EN, lang)
-        assertEquals(4, p.numSteps)
-        assertEquals(1.2f, p.speed)
+        val (plan, params) = synth.calls.single()
+        assertEquals(Lang.EN, plan.single().lang)
+        assertEquals(4, params(Lang.EN).numSteps)
+        assertEquals(1.2f, params(Lang.EN).speed)
     }
 
     @Test
@@ -82,13 +86,13 @@ class SpeakViewModelTest {
         vm.setText("Hello.")
         vm.setPreset(StepsPreset.QUALITY)
         vm.speak(); advanceUntilIdle()
-        assertEquals(16, synth.calls.single().third.numSteps)
+        assertEquals(16, synth.calls.single().second(Lang.EN).numSteps)
     }
 
     @Test
     fun emojiOnly_showsNothingToSpeak() = runTest(main) {
         val vm = vm(); advanceUntilIdle()
-        vm.setText("🙂 123")
+        vm.setText("🙂 !!")
         vm.speak(); advanceUntilIdle()
         assertTrue(synth.calls.isEmpty())
         assertEquals("Nothing to speak", vm.ui.value.message)
@@ -171,5 +175,45 @@ class SpeakViewModelTest {
         vm.speak(); advanceUntilIdle()
         vm.speak(); advanceUntilIdle()
         assertEquals(1, synth.calls.size)
+    }
+
+    @Test
+    fun mixedPlan_checksMissingForBothLanguages() = runTest(main) {
+        synth.missing = mapOf(Lang.EN to listOf("zipvoice-en"))
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("नमस्ते। How are you?")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(setOf(Lang.HI, Lang.EN), synth.missingAsked.toSet())
+        assertEquals(SpeakPhase.MissingModels(listOf("zipvoice-en")), vm.ui.value.phase)
+    }
+
+    @Test
+    fun mixedPlan_progressCountsAllSentences_andDefaultsPerLanguage() = runTest(main) {
+        synth.events = { flow { awaitCancellation() } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("नमस्ते। How are you? Fine.")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(SpeakPhase.Speaking(0, 3), vm.ui.value.phase)
+        val (plan, params) = synth.calls.single()
+        assertEquals(listOf(Lang.HI, Lang.EN), plan.map { it.lang })
+        assertEquals(8, params(Lang.HI).numSteps)
+        assertEquals(4, params(Lang.EN).numSteps)
+        vm.cancel(); advanceUntilIdle()
+    }
+
+    @Test
+    fun hinglish_speaksHindi() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("kya haal hai")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(Lang.HI, synth.calls.single().first.single().lang)
+    }
+
+    @Test
+    fun digitsOnly_areSpoken() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("123")
+        vm.speak(); advanceUntilIdle()
+        assertEquals("one hundred twenty three", synth.calls.single().first.single().text)
     }
 }

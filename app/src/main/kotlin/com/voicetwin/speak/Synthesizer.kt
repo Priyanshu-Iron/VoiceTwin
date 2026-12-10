@@ -7,6 +7,7 @@ import com.voicetwin.engine.api.SynthParams
 import com.voicetwin.engine.api.VoiceProfile
 import com.voicetwin.engine.zipvoice.ZipVoiceEngine
 import com.voicetwin.text.Sentences
+import com.voicetwin.text.Utterance
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -17,10 +18,10 @@ sealed interface SpeakEvent {
     data object Done : SpeakEvent
 }
 
-/** Text → voice-cloned speech on the speaker. Cancelling the flow stops generation and playback. */
+/** A text plan → voice-cloned speech on the speaker. Cancelling the flow stops generation and playback. */
 interface Synthesizer {
     fun missingPacks(lang: Lang): List<String>
-    fun speak(voice: VoiceProfile, lang: Lang, text: String, params: SynthParams): Flow<SpeakEvent>
+    fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<SpeakEvent>
     fun release()
 }
 
@@ -36,11 +37,20 @@ class RealSynthesizer @Inject constructor(
 ) : Synthesizer {
     override fun missingPacks(lang: Lang): List<String> = engines.forLang(lang).missing()
 
-    override fun speak(voice: VoiceProfile, lang: Lang, text: String, params: SynthParams): Flow<SpeakEvent> = channelFlow {
-        val ref = checkNotNull(voice.promptFor(lang)) { "voice has no ${lang.name} recording" }
-        val engine = host.acquire(engines.forLang(lang).id)
-        val count = Sentences.split(text).size
-        player.play(engine.synthesize(text, ref, params), engine.sampleRate) { i -> trySend(SpeakEvent.Sentence(i, count)) }
+    /** Speaks each utterance with its language's engine (EngineHost swaps them), in order. */
+    override fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<SpeakEvent> = channelFlow {
+        val counts = plan.map { Sentences.split(it.text).size }
+        val total = counts.sum()
+        var offset = 0
+        for ((k, u) in plan.withIndex()) {
+            val ref = checkNotNull(voice.promptFor(u.lang)) { "voice has no ${u.lang.name} recording" }
+            val engine = host.acquire(engines.forLang(u.lang).id)
+            val base = offset
+            player.play(engine.synthesize(u.text, ref, paramsFor(u.lang)), engine.sampleRate) { i ->
+                trySend(SpeakEvent.Sentence(base + i, total))
+            }
+            offset += counts[k]
+        }
         send(SpeakEvent.Done)
     }
 

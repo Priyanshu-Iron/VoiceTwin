@@ -3,6 +3,7 @@ plugins {
 }
 
 dependencies {
+    api(project(":engine:api"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.serialization.json)
 }

@@ -13,6 +13,8 @@ import com.voicetwin.engine.api.SynthParams
 import com.voicetwin.engine.api.VoiceProfile
 import com.voicetwin.engine.zipvoice.ZipVoiceEngine
 import com.voicetwin.engine.zipvoice.ZipVoiceVariant
+import com.voicetwin.text.TextPlanner
+import com.voicetwin.text.Utterance
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -49,10 +51,10 @@ class SpeakPipelineRealTest {
     fun speaksBothLanguages_switchingEngines() = runBlocking {
         assumeTrue(synth.missingPacks(Lang.EN).isEmpty() && synth.missingPacks(Lang.HI).isEmpty())
         val v = voice()
-        val en = synth.speak(v, Lang.EN, "Hello there. Good night.", SynthParams(4)).toList()
+        val en = synth.speak(v, listOf(Utterance(Lang.EN, "Hello there. Good night.", 2)), { SynthParams(4) }).toList()
         assertEquals(listOf(SpeakEvent.Sentence(0, 2), SpeakEvent.Sentence(1, 2), SpeakEvent.Done), en)
         assertEquals("zipvoice-en", host.loadedId)
-        val hi = synth.speak(v, Lang.HI, "नमस्ते।", SynthParams(4)).toList()
+        val hi = synth.speak(v, listOf(Utterance(Lang.HI, "नमस्ते।", 1)), { SynthParams(4) }).toList()
         assertEquals(listOf(SpeakEvent.Sentence(0, 1), SpeakEvent.Done), hi)
         assertEquals("dhvaani-hi", host.loadedId)
         synth.release()
@@ -64,13 +66,24 @@ class SpeakPipelineRealTest {
         assumeTrue(synth.missingPacks(Lang.EN).isEmpty())
         val v = voice()
         val job = launch(Dispatchers.Default) {
-            synth.speak(v, Lang.EN, "This is a long sentence that keeps going for quite a while. And another one.", SynthParams(16)).toList()
+            synth.speak(v, listOf(Utterance(Lang.EN, "This is a long sentence that keeps going for quite a while. And another one.", 2)), { SynthParams(16) }).toList()
         }
         delay(3000)
         val t0 = System.nanoTime()
         job.cancelAndJoin()
         val ms = (System.nanoTime() - t0) / 1_000_000
         assertTrue("cancel took $ms ms", ms < 1500)
+        synth.release()
+    }
+
+    @Test
+    fun mixedText_switchesEnginesInOrder() = runBlocking {
+        assumeTrue(synth.missingPacks(Lang.EN).isEmpty() && synth.missingPacks(Lang.HI).isEmpty())
+        val plan = TextPlanner().plan("नमस्ते। Good morning. मैं ठीक हूँ।")
+        assertEquals(listOf(Lang.HI, Lang.EN, Lang.HI), plan.map { it.lang })
+        val events = synth.speak(voice(), plan, { SynthParams(4) }).toList()
+        assertEquals((0 until 3).map { SpeakEvent.Sentence(it, 3) } + SpeakEvent.Done, events)
+        assertEquals("dhvaani-hi", host.loadedId)
         synth.release()
     }
 }

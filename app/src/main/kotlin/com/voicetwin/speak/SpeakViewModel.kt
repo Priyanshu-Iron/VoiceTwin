@@ -7,9 +7,7 @@ import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.engine.api.SynthParams
 import com.voicetwin.engine.api.VoiceProfile
-import com.voicetwin.text.Script
-import com.voicetwin.text.ScriptGuess
-import com.voicetwin.text.Sentences
+import com.voicetwin.text.TextPlanner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -52,6 +50,7 @@ class SpeakViewModel @Inject constructor(
     savedState: SavedStateHandle,
     voices: VoiceSource,
     private val synth: Synthesizer,
+    private val planner: TextPlanner,
 ) : ViewModel() {
     private val voiceId: String = checkNotNull(savedState["voiceId"])
     private val _ui = MutableStateFlow(SpeakUi())
@@ -82,26 +81,29 @@ class SpeakViewModel @Inject constructor(
         val u = _ui.value
         val voice = u.voice ?: return
         if (u.phase is SpeakPhase.Speaking) return
-        val lang = when (ScriptGuess.of(u.text)) {
-            Script.DEVANAGARI -> Lang.HI
-            Script.LATIN -> Lang.EN
-            Script.NONE -> { _ui.update { it.copy(message = "Nothing to speak") }; return }
+        val plan = planner.plan(u.text)
+        if (plan.isEmpty()) {
+            _ui.update { it.copy(message = "Nothing to speak") }
+            return
         }
-        if (voice.promptFor(lang) == null) {
+        val langs = plan.map { it.lang }.distinct()
+        langs.firstOrNull { voice.promptFor(it) == null }?.let { lang ->
             _ui.update { it.copy(phase = SpeakPhase.Failed("This voice has no ${if (lang == Lang.HI) "Hindi" else "English"} recording.")) }
             return
         }
-        val missing = synth.missingPacks(lang)
+        val missing = langs.flatMap { synth.missingPacks(it) }.distinct()
         if (missing.isNotEmpty()) {
             _ui.update { it.copy(phase = SpeakPhase.MissingModels(missing)) }
             return
         }
-        val preset = u.preset ?: if (lang == Lang.EN) StepsPreset.FAST else StepsPreset.BALANCED
-        val count = Sentences.split(u.text).size
-        _ui.update { it.copy(phase = SpeakPhase.Speaking(0, count), message = null) }
+        val paramsFor = { lang: Lang ->
+            val preset = u.preset ?: if (lang == Lang.EN) StepsPreset.FAST else StepsPreset.BALANCED
+            SynthParams(preset.steps, u.speed)
+        }
+        _ui.update { it.copy(phase = SpeakPhase.Speaking(0, plan.sumOf { p -> p.sentences }), message = null) }
         job = viewModelScope.launch {
             try {
-                synth.speak(voice, lang, u.text, SynthParams(preset.steps, u.speed)).collect { e ->
+                synth.speak(voice, plan, paramsFor).collect { e ->
                     when (e) {
                         is SpeakEvent.Sentence -> _ui.update { it.copy(phase = SpeakPhase.Speaking(e.index + 1, e.count)) }
                         SpeakEvent.Done -> _ui.update { it.copy(phase = SpeakPhase.Idle) }
