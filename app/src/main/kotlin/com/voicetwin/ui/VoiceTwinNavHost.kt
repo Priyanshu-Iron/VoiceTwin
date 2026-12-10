@@ -15,6 +15,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.voicetwin.createvoice.CreateVoiceRoute
+import com.voicetwin.detector.DetectorRoute
 import com.voicetwin.speak.SpeakRoute
 import com.voicetwin.ui.licenses.LicensesRoute
 import com.voicetwin.voices.VoicesRoute
@@ -27,6 +28,7 @@ object Routes {
     const val VOICES = "voices"
     const val CREATE_VOICE = "create_voice"
     const val SPEAK = "speak/{voiceId}"
+    const val DETECTOR = "detector"
     fun speak(voiceId: String) = "speak/$voiceId"
 }
 
@@ -37,6 +39,7 @@ fun VoiceTwinNavHost() {
         composable(Routes.ONBOARDING) {
             Placeholder("VoiceTwin", "Offline voice cloning. Nothing leaves your phone.") {
                 Button(onClick = { nav.navigate(Routes.VOICES) }) { Text("My voices") }
+                Button(onClick = { nav.navigate(Routes.DETECTOR) }) { Text("Check a recording") }
                 Button(onClick = { nav.navigate(Routes.MODELS) }) { Text("Set up models") }
                 Button(onClick = { nav.navigate(Routes.LICENSES) }) { Text("Licenses") }
             }
@@ -58,6 +61,9 @@ fun VoiceTwinNavHost() {
                 onSaved = { nav.popBackStack(Routes.VOICES, inclusive = false) },
                 onOpenModels = { nav.navigate(Routes.MODELS) },
             )
+        }
+        composable(Routes.DETECTOR) {
+            DetectorRoute(onBack = { nav.popBackStack() }, onOpenModels = { nav.navigate(Routes.MODELS) })
         }
         composable(Routes.SPEAK) {
             SpeakRoute(onBack = { nav.popBackStack() }, onOpenModels = { nav.navigate(Routes.MODELS) })
