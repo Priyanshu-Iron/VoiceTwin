@@ -138,8 +138,9 @@ Because of the non-commercial packs, VoiceTwin as a whole is **for non-commercia
 | Hindi, IndicF5 int8, 16 steps | desktop (P6) | RTF 24, CER 0.030, similarity 0.758 |
 | AudioSeal round trip | emulator (P5) | p 0.9999 with message 0xA5C3; clean audio p 0.005; AAC re-encode p 0.98; residual SNR 25 dB |
 | Benchmark: EN 4 steps / DhVaani 8 / IndicF5 16 (full 9.8 s Hindi ref) | emulator (P7) | RTF 0.76 / 7.0 / 34; first audio 2.2 s / 12.4 s / 63 s; peak RSS 0.8–1.25 GB ([docs/bench/](docs/bench/README.md)) |
+| OmniVoice int4 (community ONNX), 16 steps: Hindi / English | desktop (P8) | CER 0.04\* / 0.000, similarity 0.70 / 0.73, RTF 12 / 5.5 (ZipVoice 4 steps: CER 0.08, RTF 0.67) |
 
-The DhVaani vs IndicF5 comparison is in [docs/spikes/2026-12-p6-indicf5.md](docs/spikes/2026-12-p6-indicf5.md).
+The DhVaani vs IndicF5 comparison is in [docs/spikes/2026-12-p6-indicf5.md](docs/spikes/2026-12-p6-indicf5.md). The OmniVoice experiment, and why it is **not** in the app (no Hindi gain, about 8× slower English, an 0.8 GB pack, an extra codec licence), is in [docs/spikes/2026-12-p8-omnivoice.md](docs/spikes/2026-12-p8-omnivoice.md). \*Excluding one judge output written in Urdu script.
 
 ## Known limitations
 
