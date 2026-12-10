@@ -31,6 +31,7 @@ PACKS = {
     "zipvoice-en": [f"sherpa-onnx-zipvoice-distill-int8-zh-en-emilia/{x}"
                     for x in ("encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt", "lexicon.txt")] + ["lexicon-en-us.txt"],
     "vocos-24k": ["vocos_24khz.onnx"],
+    "audioseal": ["audioseal-16bit-generator.onnx", "audioseal-16bit-detector.onnx"],
     # Gated: copied from the local cache to the test device only, never committed or redistributed.
     "dhvaani-hi": ["text_encoder_int8.onnx", "fm_decoder_int8.onnx", "tokens.txt"],
 }
