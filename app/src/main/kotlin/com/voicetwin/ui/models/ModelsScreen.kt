@@ -125,7 +125,10 @@ private fun PackRow(entry: PackEntry, state: PackState, actions: ModelsActions, 
                 is PackState.Downloading -> {
                     val frac = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f
                     LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().testTag("progress:${entry.id}"))
-                    Text("${formatMb(state.done)} of ${formatMb(state.total)}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        if (state.total > 0) "${formatMb(state.done)} of ${formatMb(state.total)}" else "Starting…",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 is PackState.Installing -> LinearProgressIndicator(Modifier.fillMaxWidth().testTag("progress:${entry.id}"))
                 is PackState.Failed -> Text("Failed: ${state.reason}. ${state.detail}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
