@@ -1,6 +1,6 @@
 package com.voicetwin.createvoice
 
-import com.voicetwin.asr.MissingModelException
+import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.SpeakerEmbedder
 import com.voicetwin.engine.api.SpeechDetector

@@ -1,0 +1,42 @@
+package com.voicetwin.engine.zipvoice
+
+import com.k2fsa.sherpa.onnx.GenerationConfig
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsZipVoiceModelConfig
+import java.io.File
+
+/** sherpa-onnx `OfflineTts` with a ZipVoice model config (design §5). */
+class SherpaTtsBackend(variant: ZipVoiceVariant, files: Map<String, File>, numThreads: Int = 4) : TtsBackend {
+    private val tts: OfflineTts
+
+    init {
+        fun path(key: String) = files.getValue(key).absolutePath
+        val zv = OfflineTtsZipVoiceModelConfig(
+            path(variant.tokens), path(variant.encoder), path(variant.decoder), path(variant.vocoder),
+            "", variant.lexicons.joinToString(",") { path(it) },
+            0.1f, 0.5f, 0.1f, 1.0f,
+        )
+        val model = OfflineTtsModelConfig().apply {
+            zipvoice = zv
+            this.numThreads = numThreads
+        }
+        tts = OfflineTts(null, OfflineTtsConfig().apply { this.model = model })
+    }
+
+    override fun generate(req: TtsRequest, keepGoing: () -> Boolean): FloatArray {
+        val cfg = GenerationConfig().apply {
+            referenceAudio = req.refAudio
+            referenceSampleRate = req.refSampleRate
+            referenceText = req.refText
+            numSteps = req.numSteps
+            speed = req.speed
+            tokens = req.tokens
+        }
+        val audio = tts.generateWithConfigAndCallback(req.text, cfg) { if (keepGoing()) 1 else 0 }
+        return if (keepGoing()) audio.samples else FloatArray(0)
+    }
+
+    override fun release() = tts.release()
+}

@@ -2,7 +2,7 @@ package com.voicetwin.createvoice
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.voicetwin.asr.MissingModelException
+import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.audio.RecorderEvent
 import com.voicetwin.audio.RecorderException
 import com.voicetwin.audio.TakeRecorder

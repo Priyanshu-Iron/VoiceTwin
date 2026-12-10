@@ -1,5 +1,7 @@
 package com.voicetwin.asr
 
+import com.voicetwin.engine.api.MissingModelException
+import com.voicetwin.engine.api.PackPaths
 import com.voicetwin.models.Manifest
 import java.io.File
 import org.junit.Assert.assertEquals

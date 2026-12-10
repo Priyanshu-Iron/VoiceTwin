@@ -1,9 +1,10 @@
 package com.voicetwin.asr
 
+import com.voicetwin.engine.api.MissingModelException
+import com.voicetwin.engine.api.PackPaths
 import com.voicetwin.engine.api.SpeakerEmbedder
 import com.voicetwin.engine.api.SpeechDetector
 import com.voicetwin.engine.api.Transcriber
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,13 +25,6 @@ internal val PACK_FILES: Map<String, List<String>> = mapOf(
     ASR_PACK to listOf(ASR_MODEL, ASR_TOKENS),
     SPK_PACK to listOf(SPK_FILE),
 )
-
-/** Resolves a file of an installed pack, or null if the pack is missing or damaged. */
-fun interface PackPaths {
-    fun pathOf(packId: String, file: String): File?
-}
-
-class MissingModelException(val packIds: List<String>) : Exception("missing model packs: $packIds")
 
 /**
  * Creates and caches the sherpa-onnx speech objects. Native models load lazily on first use, so

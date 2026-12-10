@@ -1,4 +1,4 @@
-"""Push the ASR/VAD/speaker packs and test clips to a device for :asr instrumented tests.
+"""Push the ASR/VAD/speaker and TTS packs and test clips to a device for instrumented tests.
 
 Run: tools/.venv/Scripts/python -I tools/push_test_models.py --serial emulator-5554
 
@@ -28,6 +28,16 @@ PACKS = {
     "silero-vad": ["silero_vad.onnx"],
     "asr-omni": [f"sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05/{x}" for x in ("model.int8.onnx", "tokens.txt")],
     "spk-wespeaker": ["wespeaker_en_voxceleb_resnet34_LM.onnx"],
+    "zipvoice-en": [f"sherpa-onnx-zipvoice-distill-int8-zh-en-emilia/{x}"
+                    for x in ("encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt", "lexicon.txt")] + ["lexicon-en-us.txt"],
+    "vocos-24k": ["vocos_24khz.onnx"],
+    # Gated: copied from the local cache to the test device only, never committed or redistributed.
+    "dhvaani-hi": ["text_encoder_int8.onnx", "fm_decoder_int8.onnx", "tokens.txt"],
+}
+# Device path "<pack>/<file>" -> local cache path, where the cache layout differs from the pack.
+SOURCES = {
+    "zipvoice-en/lexicon-en-us.txt": CACHE / "lexicon-en-us/lexicon-en-us.txt",
+    **{f"dhvaani-hi/{f}": CACHE / "dhvaani-onnx" / f for f in ("text_encoder_int8.onnx", "fm_decoder_int8.onnx", "tokens.txt")},
 }
 TINY_WAVS = CACHE / "whisper-tiny/sherpa-onnx-whisper-tiny/test_wavs"
 
@@ -65,7 +75,7 @@ def main() -> int:
     a = ap.parse_args()
     for pack, files in PACKS.items():
         for f in files:
-            src = CACHE / pack / f
+            src = SOURCES.get(f"{pack}/{f}", CACHE / pack / f)
             if not src.is_file():
                 print(f"missing {src}: run tools/fetch.py {pack}", file=sys.stderr)
                 return 1

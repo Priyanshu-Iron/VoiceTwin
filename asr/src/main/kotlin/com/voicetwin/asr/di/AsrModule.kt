@@ -1,7 +1,7 @@
 package com.voicetwin.asr.di
 
 import com.voicetwin.asr.AsrFactory
-import com.voicetwin.asr.PackPaths
+import com.voicetwin.engine.api.PackPaths
 import com.voicetwin.engine.api.SpeakerEmbedder
 import com.voicetwin.engine.api.SpeechDetector
 import com.voicetwin.engine.api.Transcriber

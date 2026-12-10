@@ -1,6 +1,6 @@
 package com.voicetwin.createvoice
 
-import com.voicetwin.asr.MissingModelException
+import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.audio.RecorderEvent
 import com.voicetwin.audio.TakeRecorder
 import com.voicetwin.engine.api.Lang
