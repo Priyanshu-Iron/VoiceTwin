@@ -34,6 +34,9 @@ object EngineModule {
     @Provides
     fun synthesizer(s: RealSynthesizer): Synthesizer = s
 
+    @Provides
+    fun speechRenderer(s: RealSynthesizer): SpeechRenderer = s
+
     /** AudioSeal generator, opened on the first spoken sentence. */
     @Provides @Singleton
     fun watermarker(paths: PackPaths, f: OrtSessionFactory): Watermarker = Watermarker { AudioSealPack.model(paths, f) }

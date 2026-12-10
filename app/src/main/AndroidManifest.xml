@@ -22,6 +22,29 @@
             </intent-filter>
         </activity>
 
+        <!-- System text-to-speech engine: speaks with the voice chosen on My voices, watermarked. -->
+        <service
+            android:name=".tts.VoiceTwinTtsService"
+            android:exported="true"
+            android:label="VoiceTwin">
+            <intent-filter>
+                <action android:name="android.intent.action.TTS_SERVICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.speech.tts"
+                android:resource="@xml/tts_engine" />
+        </service>
+        <activity
+            android:name=".tts.CheckVoiceDataActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.speech.tts.engine.CHECK_TTS_DATA" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Share sheet access to generated clips only (see res/xml/shared_files.xml). -->
         <provider
             android:name="androidx.core.content.FileProvider"

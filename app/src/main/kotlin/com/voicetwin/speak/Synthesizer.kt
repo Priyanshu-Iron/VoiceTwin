@@ -18,6 +18,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
@@ -25,6 +26,15 @@ sealed interface SpeakEvent {
     /** Sentence [index] (0-based) of [count] has started playing. */
     data class Sentence(val index: Int, val count: Int) : SpeakEvent
     data object Done : SpeakEvent
+}
+
+/** A text plan → watermarked speech chunks, without playback (system TTS). */
+interface SpeechRenderer {
+    /** Packs needed to speak [lang] (no default for [highQuality]: Synthesizer declares it). */
+    fun missingPacks(lang: Lang, highQuality: Boolean): List<String>
+
+    /** One watermarked chunk per sentence, in plan order (live engines only). Cancelling stops generation. */
+    fun render(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<Pcm>
 }
 
 /** A text plan → voice-cloned speech on the speaker. Cancelling the flow stops generation and playback. */
@@ -62,7 +72,7 @@ class RealSynthesizer @Inject constructor(
     private val engines: LiveEngines,
     private val watermarker: Watermarker,
     private val paths: PackPaths,
-) : Synthesizer {
+) : Synthesizer, SpeechRenderer {
     private val output = mutableListOf<FloatArray>()
     private var outputRate = 0
 
@@ -78,21 +88,33 @@ class RealSynthesizer @Inject constructor(
         Pcm(all, outputRate)
     }
 
-    /** Speaks each utterance with its language's engine (EngineHost swaps them), in order. */
+    /** The utterance's engine (EngineHost swaps them) and its watermarked sentence chunks. */
+    private suspend fun marked(voice: VoiceProfile, u: Utterance, params: SynthParams, highQuality: Boolean): Pair<Flow<FloatArray>, Int> {
+        val ref = checkNotNull(voice.promptFor(u.lang)) { "voice has no ${u.lang.name} recording" }
+        val engine = host.acquire(engines.forLang(u.lang, highQuality).id)
+        val rate = engine.sampleRate
+        return engine.synthesize(u.text, ref, params)
+            .map { chunk -> watermarker.apply(chunk, rate) }
+            .flowOn(Dispatchers.Default) to rate
+    }
+
+    override fun render(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<Pcm> = flow {
+        for (u in plan) {
+            val (chunks, rate) = marked(voice, u, paramsFor(u.lang), highQuality = false)
+            chunks.collect { emit(Pcm(it, rate)) }
+        }
+    }
+
+    /** Speaks each utterance with its language's engine, in order. */
     override fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams, highQuality: Boolean): Flow<SpeakEvent> = channelFlow {
         synchronized(output) { output.clear() }
         val counts = plan.map { Sentences.split(it.text).size }
         val total = counts.sum()
         var offset = 0
         for ((k, u) in plan.withIndex()) {
-            val ref = checkNotNull(voice.promptFor(u.lang)) { "voice has no ${u.lang.name} recording" }
-            val engine = host.acquire(engines.forLang(u.lang, highQuality).id)
+            val (chunks, rate) = marked(voice, u, paramsFor(u.lang), highQuality)
             val base = offset
-            val rate = engine.sampleRate
-            val marked = engine.synthesize(u.text, ref, paramsFor(u.lang))
-                .map { chunk -> watermarker.apply(chunk, rate).also { record(it, rate) } }
-                .flowOn(Dispatchers.Default)
-            player.play(marked, rate) { i ->
+            player.play(chunks.map { it.also { c -> record(c, rate) } }, rate) { i ->
                 trySend(SpeakEvent.Sentence(base + i, total))
             }
             offset += counts[k]

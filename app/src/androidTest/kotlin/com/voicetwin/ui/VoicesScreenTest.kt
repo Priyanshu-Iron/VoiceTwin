@@ -54,4 +54,22 @@ class VoicesScreenTest {
         rule.onNodeWithTag("speak:v1").performClick()
         assertEquals("v1", opened)
     }
+
+    @Test
+    fun useForSystemTts_setsActive() {
+        var chosen: String? = null
+        rule.setContent { VoiceTwinTheme { VoicesContent(listOf(voice), {}, {}, onUseForTts = { chosen = it }) } }
+        rule.onNodeWithTag("tts:v1").performClick()
+        assertEquals("v1", chosen)
+    }
+
+    @Test
+    fun activeVoice_showsChipAndSettingsLink() {
+        var opened = false
+        rule.setContent { VoiceTwinTheme { VoicesContent(listOf(voice), {}, {}, ttsActive = "v1", onOpenTtsSettings = { opened = true }) } }
+        rule.onNodeWithTag("ttsActive:v1").assertIsDisplayed()
+        rule.onNodeWithTag("tts:v1").assertDoesNotExist()
+        rule.onNodeWithTag("openTtsSettings").performClick()
+        assertTrue(opened)
+    }
 }
