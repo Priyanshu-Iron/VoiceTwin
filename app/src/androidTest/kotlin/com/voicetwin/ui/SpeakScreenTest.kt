@@ -1,5 +1,8 @@
 package com.voicetwin.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -47,7 +50,12 @@ class SpeakScreenTest {
     @Test
     fun idle_showsTextPresetsAndSpeak() {
         val a = Recorder()
-        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = ""), a)
+        // Hold the text in state like the real screen; a fixed "" makes the field resync on focus loss.
+        var text by mutableStateOf("")
+        val actions = object : SpeakActions by a {
+            override fun setText(t: String) { a.setText(t); text = t }
+        }
+        rule.setContent { VoiceTwinTheme { SpeakContent(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = text), actions) } }
         rule.onNodeWithTag("text").performTextInput("Hello")
         rule.onNodeWithTag("preset:QUALITY").performClick()
         rule.onNodeWithTag("speed").assertIsDisplayed()
