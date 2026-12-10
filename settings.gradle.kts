@@ -22,3 +22,4 @@ rootProject.name = "VoiceTwin"
 include(":app")
 include(":engine:api")
 include(":core:native")
+include(":core:models")
