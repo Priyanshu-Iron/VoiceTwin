@@ -62,15 +62,15 @@ def speaker_sim(a: np.ndarray, sr_a: int, b: np.ndarray, sr_b: int) -> float:
 
 
 @functools.cache
-def _whisper(size: str, lang: str) -> sherpa_onnx.OfflineRecognizer:
-    d = MODELS / f"whisper-{size}" / f"sherpa-onnx-whisper-{size}"
-    return sherpa_onnx.OfflineRecognizer.from_whisper(
-        encoder=str(d / f"{size}-encoder.int8.onnx"), decoder=str(d / f"{size}-decoder.int8.onnx"),
-        tokens=str(d / f"{size}-tokens.txt"), language=lang, task="transcribe", num_threads=4)
+def _omni() -> sherpa_onnx.OfflineRecognizer:
+    d = next((MODELS / "asr-omni").rglob("model.int8.onnx")).parent
+    return sherpa_onnx.OfflineRecognizer.from_omnilingual_asr_ctc(
+        model=str(d / "model.int8.onnx"), tokens=str(d / "tokens.txt"), num_threads=4)
 
 
 def transcribe(x: np.ndarray, sr: int, lang: str) -> str:
-    rec = _whisper("small", lang)  # judge: small for both (tiny mis-scores numbers)
+    """Judge ASR: Omnilingual 300M (hi CER 0.07 on FLEURS; whisper-small was 0.53)."""
+    rec = _omni()
     s = rec.create_stream()
     s.accept_waveform(sr, x)
     rec.decode_stream(s)
