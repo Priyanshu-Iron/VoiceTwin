@@ -1,0 +1,160 @@
+# VoiceTwin
+
+VoiceTwin is an offline Android voice-cloning app for **Hindi, English and Hinglish**. It is a college final-year project.
+
+A person reads a short consent sentence and a few natural sentences in each language (about 8 s per take). After that, VoiceTwin speaks any typed text in their voice, sentence by sentence. All inference runs **on the phone**; the network is used only for the one-time model download.
+
+Safety is part of the design:
+- Cloning needs the consent sentence to be read live.
+- The second take must match the speaker of the first.
+- Every generated sample carries an inaudible **AudioSeal watermark**, and the app has a detector screen.
+
+The target phone is the Moto Edge 70 (Snapdragon 7 Gen 4, 8 GB). Development and testing so far use the Android emulator.
+
+- **Design:** [docs/superpowers/specs/2026-12-10-voicetwin-design.md](docs/superpowers/specs/2026-12-10-voicetwin-design.md).
+- **Original brief:** [docs/original-brief.md](docs/original-brief.md).
+- **Per-phase plans:** [docs/superpowers/plans/](docs/superpowers/plans/).
+
+## What the app does
+
+| Screen | What it does |
+|---|---|
+| **Set up models** | Downloads the open packs (SHA-256 verified, resumable). Imports the gated packs you build yourself (below). Shows sizes and licences. |
+| **Create voice** | Records a Hindi take and an English take. Each take goes through quality gates (level, clipping, SNR, speech length), a consent check (ASR vs the shown sentence), and a speaker check between the two takes. A 3–6 s engine prompt is cut automatically. |
+| **Speak** | Takes typed Hindi, English or Hinglish, split into sentences and routed to the right engine. Playback streams as each sentence is ready. Has Fast / Balanced / Quality presets, speed, and a **High quality Hindi (slow)** switch (IndicF5). Output can be saved to Music/VoiceTwin or shared; it is watermarked and labelled `AI-generated`. |
+| **Check a recording** | Picks any audio file (WAV, M4A/AAC…) and reports whether it carries VoiceTwin's watermark. |
+| **Benchmarks** | Runs every engine and preset with one of your voices. Measures cold load, time to first audio, RTF, peak RAM and speaker similarity. Exports CSV and JSON. |
+| **System TTS** | On *My voices*, use **Use for system TTS**, then pick VoiceTwin in Android's text-to-speech settings. Other apps can then speak with that voice (Hindi 8 steps, English 4), still watermarked. |
+
+## Modules
+
+| Module | Role |
+|---|---|
+| `app` | Compose UI, navigation, Hilt wiring, Speak/Detector/Benchmark screens, the `TextToSpeechService` |
+| `engine:api` | `VoiceCloneEngine`, `EngineHost` (keeps at most one large engine loaded), shared types |
+| `engine:zipvoice` | ZipVoice-EN and DhVaani-HI through sherpa-onnx |
+| `engine:indicf5` | IndicF5: our own Kotlin sampler over the exported DiT step graph (ONNX Runtime) |
+| `core:native` | ONNX Runtime session factory; sherpa-onnx and onnxruntime coexistence |
+| `core:models` | Manifest, downloader (WorkManager), import of packs, verification |
+| `core:audio` | WAV I/O, resampler, recorder, streaming player, decoder, ISTFT |
+| `core:voices` | Voice profiles (Room plus files), prompt crop |
+| `asr` | Omnilingual ASR, Silero VAD, WeSpeaker speaker embeddings (sherpa-onnx) |
+| `safety` | Consent sentences and matcher, speaker check, AudioSeal watermarker and detector |
+| `text` | Script detection and planning for Hinglish, sentence splitting, IndicF5 tokenizer |
+| `bench` | Benchmark runner and CSV/JSON report (pure Kotlin) |
+| `tools/` | Python scripts that run on the PC: fetch, export, pack, test vectors, desktop evaluation |
+
+## Setup (Windows, command line)
+
+[docs/dev-setup.md](docs/dev-setup.md) has the exact commands: JDK 17 (Temurin), the Android SDK without Android Studio, the `vt_api36` emulator, the Python venv, and the vendored sherpa-onnx AAR. In short:
+
+```powershell
+python -m venv tools\.venv
+tools\.venv\Scripts\python.exe -m pip install -r tools\requirements.txt
+tools\.venv\Scripts\python.exe -I tools\fetch_sherpa_aar.py       # once, before the first Gradle build
+```
+
+### Build and install
+
+```bash
+./gradlew :app:assembleDebug              # debug APK (arm64-v8a + x86_64)
+./gradlew :app:installDebug               # onto the connected phone or emulator
+./gradlew :app:assembleRelease            # arm64-only, unsigned
+```
+
+### Models
+
+The open packs (ZipVoice-EN, Vocos, Omnilingual ASR, Silero VAD, WeSpeaker, AudioSeal) are downloaded inside the app from **Set up models**.
+
+The two Hindi cloning models are **gated** on Hugging Face and are never redistributed, so you build them into import packs on your PC:
+
+1. Accept the terms on <https://huggingface.co/ARTPARK-IISc/DhVaani-0.5> and <https://huggingface.co/ai4bharat/IndicF5>. Then run `tools\.venv\Scripts\hf.exe auth login` in your own terminal. The token stays in the Hugging Face cache; never paste it into the repo or the app.
+2. **DhVaani (live Hindi):**
+   ```bash
+   tools/.venv/Scripts/python.exe -I tools/fetch.py dhvaani-onnx
+   tools/.venv/Scripts/python.exe -I tools/make_pack.py dhvaani-hi tools/.cache/models/dhvaani-onnx tools/.cache/packs/dhvaani-hi.zip
+   ```
+3. **IndicF5 (High quality Hindi, optional).** It needs `pip install -r tools/requirements-export.txt` (CPU torch) and about 3 GB of disk:
+   ```bash
+   tools/.venv/Scripts/python.exe -I tools/fetch.py indicf5-hf
+   tools/.venv/Scripts/python.exe -I tools/export_indicf5.py
+   tools/.venv/Scripts/python.exe -I tools/make_pack.py indicf5-hi tools/.cache/models/indicf5-hi tools/.cache/packs/indicf5-hi.zip
+   ```
+   The manifest pins the SHA-256 of this export, made with the versions in `requirements-export.txt`. Other torch/onnx versions may produce different bytes, and the import will refuse them (see [docs/spikes/2026-12-p6-indicf5.md](docs/spikes/2026-12-p6-indicf5.md)).
+4. Copy the zip to the phone and import it: **Set up models → Import…** on that row. The app checks every file's hash again.
+
+Never share these zips: the weights are licensed to you only.
+
+### Tests
+
+```bash
+./gradlew test                                    # JVM unit tests, all modules
+tools/.venv/Scripts/python.exe -I tools/fetch.py zipvoice-en lexicon-en-us vocos-24k audioseal silero-vad asr-omni spk-wespeaker
+tools/.venv/Scripts/python.exe -I tools/push_test_models.py --serial emulator-5554   # models + test clips to /data/local/tmp/voicetwin
+ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
+```
+
+- Instrumented tests whose models were not pushed are skipped, not failed.
+- `connectedDebugAndroidTest` uninstalls the app afterwards.
+- To run one class, add `-Pandroid.testInstrumentationRunnerArguments.class=com.voicetwin.speak.SpeakPipelineRealTest`.
+- **Full benchmark on a device:** add `-Pandroid.testInstrumentationRunnerArguments.class=com.voicetwin.bench.BenchRealTest#fullDefaults_toLogcat -Pandroid.testInstrumentationRunnerArguments.bench=full`, then `adb logcat -d -s VoiceTwinBench:I`.
+
+Hindi test audio comes from Google FLEURS `hi_IN` (CC-BY-4.0, `tools/fetch_fleurs_hi.py`). The English clips come from sherpa-onnx's test set. Your own recordings go in `tools/spike/ref/`, which is git-ignored.
+
+## Model licences
+
+Generated by `tools/licence_table.py` from the app manifest. The app shows the same information on its Licences screen.
+
+| Pack | What it does | Licence | Gated | Non-commercial | How you get it |
+|---|---|---|---|---|---|
+| `zipvoice-en` | English voice cloning (ZipVoice distill int8) | [CC-BY-NC-4.0 (weights, Emilia data); Apache-2.0 (code)](https://huggingface.co/k2-fsa/ZipVoice) | no | yes | In-app download (138 MB on disk) |
+| `vocos-24k` | Vocoder (Vocos 24 kHz) | [MIT](https://huggingface.co/charactr/vocos-mel-24khz) | no | no | In-app download (54 MB on disk) |
+| `dhvaani-hi` | Hindi voice cloning (DhVaani-0.5 int8) | [CC-BY-NC-4.0 (gated; derived from ARTPARK-IISc/DhVaani-0.5)](https://huggingface.co/ARTPARK-IISc/DhVaani-0.5) | yes | yes | Import pack (you build it) |
+| `indicf5-hi` | High quality Hindi voice cloning (IndicF5 int8, slow) | [MIT on the model card (gated; ai4bharat/IndicF5); may derive from CC-BY-NC F5-TTS base weights](https://huggingface.co/ai4bharat/IndicF5) | yes | yes | Import pack (you build it) |
+| `asr-omni` | Speech recognition, Hindi + English (Omnilingual ASR 300M int8) | [Apache-2.0](https://github.com/facebookresearch/omnilingual-asr) | no | no | In-app download (366 MB on disk) |
+| `silero-vad` | Voice activity detection (Silero VAD) | [MIT](https://github.com/snakers4/silero-vad) | no | no | In-app download (1 MB on disk) |
+| `spk-wespeaker` | Speaker check (WeSpeaker ResNet34) | [Unverified: WeSpeaker code is Apache-2.0; VoxCeleb-trained weights, check model card](https://github.com/wenet-e2e/wespeaker) | no | no | In-app download (27 MB on disk) |
+| `audioseal` | Watermark (AudioSeal 16-bit generator + detector) | [MIT (code and weights)](https://github.com/facebookresearch/audioseal) | no | no | In-app download (93 MB on disk) |
+
+Because of the non-commercial packs, VoiceTwin as a whole is **for non-commercial, educational use only**.
+
+## Privacy and safety
+
+- **Offline:** no analytics, no crash reporting, no audio or text upload. The only network calls are model downloads over HTTPS (cleartext is disabled).
+- **Logs:** never contain transcripts, typed text or audio.
+- **Consent:** a voice is saved only after both takes pass the live consent sentence check (ASR CER below the threshold) and the second take matches the first speaker.
+- **Watermark:** every generated chunk is watermarked with AudioSeal, carrying the 16-bit message `0xA5C3`. This covers Speak, Save, Share and system TTS. The watermark survives PCM16 WAV, trimming and AAC re-encoding (measured p ≥ 0.98). A missing watermark does **not** prove a recording is real.
+- **Labelling:** saved files are named `VoiceTwin_<time>_AI-generated.wav` and carry an `AI-generated voice (VoiceTwin)` WAV comment.
+- **Storage:** voice recordings stay in the app's private storage and are deleted with the voice.
+
+## Measured so far
+
+> **Emulator numbers are not representative of a phone.** The `vt_api36` emulator runs x86_64 on a desktop i7 with 2.5 GB of RAM. Phone numbers are pending (below).
+
+| What | Where | Result |
+|---|---|---|
+| English, ZipVoice int8, 4 steps | desktop (P0) | RTF 0.57–0.92, CER 0.04–0.10, similarity 0.49–0.73 |
+| Hindi, DhVaani int8, 8 steps, 3–6 s prompt | desktop (P0) | RTF 1.9–3.1, CER ≤ 0.08, similarity 0.55–0.77 |
+| Hindi, IndicF5 int8, 16 steps | desktop (P6) | RTF 24, CER 0.030, similarity 0.758 |
+| AudioSeal round trip | emulator (P5) | p 0.9999 with message 0xA5C3; clean audio p 0.005; AAC re-encode p 0.98; residual SNR 25 dB |
+| Benchmark: EN 4 steps / DhVaani 8 / IndicF5 16 (full 9.8 s Hindi ref) | emulator (P7) | RTF 0.76 / 7.0 / 34; first audio 2.2 s / 12.4 s / 63 s; peak RSS 0.8–1.25 GB ([docs/bench/](docs/bench/README.md)) |
+
+The DhVaani vs IndicF5 comparison is in [docs/spikes/2026-12-p6-indicf5.md](docs/spikes/2026-12-p6-indicf5.md).
+
+## Known limitations
+
+- **IndicF5 is slow:** about 20× slower than real time, even on a desktop. It is an opt-in "High quality" switch and is not used for system TTS.
+- **Very short English sentences** ("Good morning.") clone worse than longer ones.
+- **System TTS** speaks with one chosen voice. It ignores pitch, and maps speech rate to 0.7–1.3×.
+- **Detector:** checked on WAV and AAC. MP3 and Opus re-encodes are still to be measured.
+- **Release APK:** unsigned. Use the debug APK for the demo, or sign the release build with your own key.
+
+## Pending on the Moto Edge 70
+
+These need the phone and your own voice, so they could not be done on the emulator:
+
+- Create Voice with your real recordings (tune the speaker-check threshold with your two takes).
+- Import the DhVaani and IndicF5 packs on the phone.
+- Speak with your voice: the early phone gate (English RTF < 1 at 4 steps, first audio < 2 s; Hindi first sentence < 6 s).
+- Run **Benchmarks** on the phone and export the CSV for the report.
+- Detector checks on MP3/Opus files shared through messaging apps.
