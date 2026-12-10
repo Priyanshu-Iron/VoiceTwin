@@ -14,6 +14,7 @@ android {
 
 dependencies {
     implementation(project(":engine:api"))
+    implementation(project(":core:native"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)

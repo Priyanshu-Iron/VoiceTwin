@@ -26,6 +26,9 @@ internal fun Project.configureAndroidCommon(ext: CommonExtension) {
         defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         compileOptions.sourceCompatibility = JavaVersion.VERSION_17
         compileOptions.targetCompatibility = JavaVersion.VERSION_17
+        // We ship only arm64-v8a (+ x86_64 for the emulator). Dropping 32-bit ABIs also avoids
+        // the duplicate lib/x86/libonnxruntime.so (sherpa links ORT dynamically only on x86).
+        packaging.jniLibs.excludes += listOf("lib/x86/**", "lib/armeabi-v7a/**")
     }
 }
 

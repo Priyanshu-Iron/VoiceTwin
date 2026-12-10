@@ -12,6 +12,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // sherpa-onnx AAR vendored by tools/fetch_sherpa_aar.py (SHA-256 pinned)
+        maven { url = uri("third_party/m2") }
     }
 }
 
@@ -19,3 +21,4 @@ rootProject.name = "VoiceTwin"
 
 include(":app")
 include(":engine:api")
+include(":core:native")

@@ -45,3 +45,12 @@ tools\.venv\Scripts\python.exe -I tools\fetch.py zipvoice-en vocos-24k lexicon-e
 ```
 - Downloads go to `tools/.cache/` (git-ignored).
 - Your own voice recordings go in `tools/spike/ref/` (git-ignored).
+
+## Native libraries (sherpa-onnx + ONNX Runtime)
+- `tools/.venv/Scripts/python.exe -I tools/fetch_sherpa_aar.py` vendors
+  `sherpa-onnx-static-link-onnxruntime-2.0.4.aar` into `third_party/m2/`, a local Maven repo listed in `settings.gradle.kts`.
+  - The SHA-256 is pinned in the script and matches the digest GitHub publishes for the asset.
+  - Run this once before the first Gradle build.
+- The AAR ships its Kotlin API (`com.k2fsa.sherpa.onnx.*`).
+  - On arm64 and x86_64, ONNX Runtime is linked **statically** into `libsherpa-onnx-jni.so`, so it coexists with `onnxruntime-android`'s `libonnxruntime.so`. This is proven by `:core:native` `CoexistenceTest`.
+  - Only the 32-bit x86 ABI ships a dynamic `libonnxruntime.so`. That clashes with the one from `onnxruntime-android`, so the convention plugins exclude `lib/x86/**` and `lib/armeabi-v7a/**`. Those ABIs are not shipped anyway.
