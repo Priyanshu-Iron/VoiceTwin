@@ -124,6 +124,8 @@ class CreateVoiceViewModelTest {
         val (name, takes) = env.saved.single()
         assertEquals("Priya", name)
         assertEquals("Edited English text", takes.first { it.lang == Lang.EN }.refText)
+        // The engine prompt cut by TakeProcessor must survive accept() (editing the text must not drop it).
+        assertTrue(takes.all { it.promptRange24k != null && it.promptAsr != null })
     }
 
     @Test

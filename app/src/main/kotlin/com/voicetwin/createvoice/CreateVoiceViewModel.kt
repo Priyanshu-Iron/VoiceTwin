@@ -170,8 +170,10 @@ class CreateVoiceViewModel @Inject constructor(
         return CreateVoiceState.Ready(lang, sentence)
     }
 
+    /** Same take with the user-confirmed text; the engine prompt cut stays (its text is re-aligned on save). */
     private fun NewTake.withRefText(text: String) = NewTake(
         lang, ref24k, raw48k, text, asrText, consentSentence, consentCer, speakerSim, snrDb, speechSec,
+        promptRange24k = promptRange24k, promptAsr = promptAsr,
     )
 
     companion object {
