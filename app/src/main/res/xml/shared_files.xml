@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only generated, watermarked clips are ever exposed through the FileProvider. -->
+<paths>
+    <cache-path name="share" path="share/" />
+    <external-files-path name="saved" path="Music/VoiceTwin/" />
+</paths>

@@ -13,6 +13,11 @@ import com.voicetwin.engine.api.SynthParams
 import com.voicetwin.engine.api.VoiceProfile
 import com.voicetwin.engine.zipvoice.ZipVoiceEngine
 import com.voicetwin.engine.zipvoice.ZipVoiceVariant
+import com.voicetwin.nativelib.OrtSessionFactory
+import com.voicetwin.safety.AppId
+import com.voicetwin.safety.AudioSealPack
+import com.voicetwin.safety.WatermarkDetector
+import com.voicetwin.safety.Watermarker
 import com.voicetwin.text.TextPlanner
 import com.voicetwin.text.Utterance
 import java.io.File
@@ -35,7 +40,7 @@ class SpeakPipelineRealTest {
     private val paths = PackPaths { p, f -> File(root, "$p/$f").takeIf { it.canRead() } }
     private val engines = LiveEngines(ZipVoiceEngine(ZipVoiceVariant.EN, paths), ZipVoiceEngine(ZipVoiceVariant.HI, paths))
     private val host = EngineHost(mapOf(engines.en.id to { engines.en }, engines.hi.id to { engines.hi }))
-    private val synth = RealSynthesizer(host, StreamPlayer(), engines)
+    private val synth = RealSynthesizer(host, StreamPlayer(), engines, Watermarker { AudioSealPack.model(paths, OrtSessionFactory()) }, paths)
     private val tmp = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
 
     private fun ref(name: String, lang: Lang): ReferenceClip {
@@ -84,6 +89,19 @@ class SpeakPipelineRealTest {
         val events = synth.speak(voice(), plan, { SynthParams(4) }).toList()
         assertEquals((0 until 3).map { SpeakEvent.Sentence(it, 3) } + SpeakEvent.Done, events)
         assertEquals("dhvaani-hi", host.loadedId)
+        synth.release()
+    }
+
+    @Test
+    fun output_isWatermarked() = runBlocking {
+        assumeTrue(synth.missingPacks(Lang.EN).isEmpty())
+        synth.speak(voice(), listOf(Utterance(Lang.EN, "Good morning. This clip is watermarked.", 2)), { SynthParams(4) }).toList()
+        val out = checkNotNull(synth.lastOutput())
+        assertEquals(24000, out.sampleRate)
+        val r = WatermarkDetector { AudioSealPack.model(paths, OrtSessionFactory()) }.detect(out.samples, out.sampleRate)
+        android.util.Log.i("WatermarkRT", "pipeline p=${r.probability} msg=0x${r.message.toString(16)} n=${out.samples.size}")
+        assertTrue("p=${r.probability}", r.probability > 0.9f)
+        assertEquals(AppId.VALUE, r.message)
         synth.release()
     }
 }

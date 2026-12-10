@@ -12,10 +12,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -39,6 +41,10 @@ data class SpeakUi(
     val speed: Float = 1f,
     val phase: SpeakPhase = SpeakPhase.Loading,
     val message: String? = null,
+    /** True once the last Speak produced audio (complete or cancelled part-way): Save/Share act on it. */
+    val canSave: Boolean = false,
+    /** Neutral notices such as "Saved to Music/VoiceTwin". */
+    val info: String? = null,
 )
 
 fun interface VoiceSource {
@@ -51,11 +57,16 @@ class SpeakViewModel @Inject constructor(
     voices: VoiceSource,
     private val synth: Synthesizer,
     private val planner: TextPlanner,
+    private val store: OutputStore,
 ) : ViewModel() {
     private val voiceId: String = checkNotNull(savedState["voiceId"])
     private val _ui = MutableStateFlow(SpeakUi())
     val ui: StateFlow<SpeakUi> = _ui.asStateFlow()
     private var job: Job? = null
+    private val shareChannel = Channel<String>(Channel.BUFFERED)
+
+    /** One-shot content:// URIs to hand to the share sheet. */
+    val shares: Flow<String> = shareChannel.receiveAsFlow()
 
     init {
         viewModelScope.launch {
@@ -72,7 +83,7 @@ class SpeakViewModel @Inject constructor(
         }
     }
 
-    fun setText(t: String) = _ui.update { it.copy(text = t, message = null) }
+    fun setText(t: String) = _ui.update { it.copy(text = t, message = null, info = null) }
     fun setPreset(p: StepsPreset) = _ui.update { it.copy(preset = p) }
     fun setSpeed(s: Float) = _ui.update { it.copy(speed = s.coerceIn(MIN_SPEED, MAX_SPEED)) }
     fun dismiss() = _ui.update { if (it.phase is SpeakPhase.Failed || it.phase is SpeakPhase.MissingModels) it.copy(phase = SpeakPhase.Idle) else it }
@@ -100,7 +111,7 @@ class SpeakViewModel @Inject constructor(
             val preset = u.preset ?: if (lang == Lang.EN) StepsPreset.FAST else StepsPreset.BALANCED
             SynthParams(preset.steps, u.speed)
         }
-        _ui.update { it.copy(phase = SpeakPhase.Speaking(0, plan.sumOf { p -> p.sentences }), message = null) }
+        _ui.update { it.copy(phase = SpeakPhase.Speaking(0, plan.sumOf { p -> p.sentences }), message = null, info = null, canSave = false) }
         job = viewModelScope.launch {
             try {
                 synth.speak(voice, plan, paramsFor).collect { e ->
@@ -116,6 +127,37 @@ class SpeakViewModel @Inject constructor(
                 _ui.update { it.copy(phase = SpeakPhase.MissingModels(e.packIds)) }
             } catch (e: Exception) {
                 _ui.update { it.copy(phase = SpeakPhase.Failed("Could not speak this text. Please try again.")) }
+            } finally {
+                _ui.update { it.copy(canSave = synth.lastOutput() != null) }
+            }
+        }
+    }
+
+    fun save() {
+        if (!_ui.value.canSave) return
+        val pcm = synth.lastOutput() ?: return
+        viewModelScope.launch {
+            try {
+                val clip = store.save(pcm.samples, pcm.sampleRate)
+                _ui.update { it.copy(info = "Saved to ${clip.location}", message = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = "Could not save the clip.") }
+            }
+        }
+    }
+
+    fun share() {
+        if (!_ui.value.canSave) return
+        val pcm = synth.lastOutput() ?: return
+        viewModelScope.launch {
+            try {
+                shareChannel.send(store.shareCopy(pcm.samples, pcm.sampleRate).uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = "Could not prepare the clip for sharing.") }
             }
         }
     }
@@ -123,7 +165,7 @@ class SpeakViewModel @Inject constructor(
     fun cancel() {
         job?.cancel()
         job = null
-        _ui.update { if (it.phase is SpeakPhase.Speaking) it.copy(phase = SpeakPhase.Idle) else it }
+        _ui.update { (if (it.phase is SpeakPhase.Speaking) it.copy(phase = SpeakPhase.Idle) else it).copy(canSave = synth.lastOutput() != null) }
     }
 
     override fun onCleared() {

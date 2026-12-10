@@ -51,11 +51,24 @@ class WatermarkerTest {
     }
 
     @Test
-    fun shortChunk_sameLength() {
+    fun shortChunk_paddedToOneFrame() {
         val fake = FakeModel()
-        val y = Watermarker { fake }.apply(sine(100))
-        assertEquals(100, y.size)
+        val x = sine(100)
+        val y = Watermarker { fake }.apply(x)
+        assertEquals(480, y.size)
         assertEquals(320, fake.residualLengths.single())
+        for (i in 100 until 400) assertEquals(0.01f, y[i], 2e-3f) // the padding carries the watermark too (filter tails at the very end)
+    }
+
+    @Test
+    fun output_isWholeFrames_soChunksStayOnOneGrid() {
+        val fake = FakeModel()
+        val w = Watermarker { fake }
+        for (n in listOf(1, 479, 480, 481, 33_333)) {
+            val y = w.apply(sine(n))
+            assertEquals(((n + 479) / 480) * 480, y.size)
+        }
+        assertEquals(listOf(320, 320, 320, 640, 22_400), fake.residualLengths)
     }
 
     @Test
@@ -71,13 +84,6 @@ class WatermarkerTest {
         assertTrue(y.all { it <= 1f && it >= -1f })
     }
 
-    @Test
-    fun model_receivesMultipleOf320() {
-        val fake = FakeModel()
-        val w = Watermarker { fake }
-        for (n in listOf(1, 479, 480, 481, 24_000, 33_333)) w.apply(sine(n))
-        assertTrue(fake.residualLengths.toString(), fake.residualLengths.all { it % 320 == 0 && it > 0 })
-    }
 
     @Test
     fun model_isCreatedOnce() {
@@ -111,7 +117,7 @@ class WatermarkerTest {
     fun detect_resamplesFrom48k() {
         val fake = FakeModel()
         WatermarkDetector { fake }.detect(sine(48_000), 48_000)
-        assertEquals(16_000, fake.detectLengths.single())
+        assertEquals(listOf(16_000, 16_000), fake.detectLengths) // probe at shift 0, then the full pass
     }
 
     @Test
@@ -128,6 +134,44 @@ class WatermarkerTest {
     fun detect_empty_isNotVoiceTwin() {
         val r = WatermarkDetector { FakeModel() }.detect(FloatArray(0), 16_000)
         assertEquals(0f, r.probability, 0f)
+        assertFalse(r.isVoiceTwin)
+    }
+
+    /** Decodes AppId only when the window starts on a hidden 320-grid offset (like the real export). */
+    private class ShiftSensitiveModel(val offset: Int) : WatermarkModel {
+        var runs = 0
+        override fun residual(audio16k: FloatArray, message: LongArray) = FloatArray(audio16k.size)
+        override fun detect(audio16k: FloatArray): Pair<FloatArray, Array<FloatArray>> {
+            runs++
+            val start = Math.round(audio16k[0] * 1e6f)
+            val msg = if (Math.floorMod(start - offset, 320) <= 2 || Math.floorMod(start - offset, 320) >= 318) AppId.VALUE else 0x1234
+            val bits = Array(16) { i -> FloatArray(audio16k.size) { if ((msg shr (15 - i)) and 1 == 1) 1f else -1f } }
+            return FloatArray(audio16k.size) { 0.95f } to bits
+        }
+        override fun close() = Unit
+    }
+
+    private fun indexCoded(n: Int) = FloatArray(n) { it * 1e-6f }
+
+    @Test
+    fun detect_findsShiftedWatermark() {
+        val m = ShiftSensitiveModel(offset = 137)
+        val r = WatermarkDetector { m }.detect(indexCoded(16_000 * 5), 16_000)
+        assertEquals(AppId.VALUE, r.message)
+        assertTrue(r.isVoiceTwin)
+    }
+
+    @Test
+    fun detect_alignedFile_needsNoSearch() {
+        val m = ShiftSensitiveModel(offset = 0)
+        assertTrue(WatermarkDetector { m }.detect(indexCoded(16_000 * 5), 16_000).isVoiceTwin)
+        assertEquals(2, m.runs) // one probe at shift 0, one full pass
+    }
+
+    @Test
+    fun detect_noAlignmentMatches_reportsProbabilityButNotVoiceTwin() {
+        val r = WatermarkDetector { FakeModel(prob = 0.97f, message = 0x1234) }.detect(sine(16_000 * 4), 16_000)
+        assertEquals(0.97f, r.probability, 1e-4f)
         assertFalse(r.isVoiceTwin)
     }
 }

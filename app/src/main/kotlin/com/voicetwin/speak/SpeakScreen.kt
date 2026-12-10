@@ -21,10 +21,14 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -40,6 +44,8 @@ interface SpeakActions {
     fun cancel()
     fun openModels()
     fun dismiss()
+    fun save()
+    fun share()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,6 +53,17 @@ interface SpeakActions {
 fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.cancel() }
+    val context = LocalContext.current
+    LaunchedEffect(vm) {
+        vm.shares.collect { uri ->
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "audio/wav"
+                putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, "Share AI-generated clip"))
+        }
+    }
     val actions = remember(vm) {
         object : SpeakActions {
             override fun setText(t: String) = vm.setText(t)
@@ -56,6 +73,8 @@ fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel 
             override fun cancel() = vm.cancel()
             override fun openModels() = onOpenModels()
             override fun dismiss() = vm.dismiss()
+            override fun save() = vm.save()
+            override fun share() = vm.share()
         }
     }
     Scaffold(
@@ -111,6 +130,7 @@ fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
                     modifier = Modifier.testTag("speed"),
                 )
                 ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("message")) }
+                ui.info?.let { Text(it, modifier = Modifier.testTag("info")) }
                 when (p) {
                     is SpeakPhase.Speaking -> {
                         LinearProgressIndicator(Modifier.fillMaxWidth().testTag("progress"))
@@ -128,10 +148,16 @@ fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
                         Text(p.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("failed"))
                         TextButton(onClick = a::dismiss) { Text("OK") }
                     }
-                    else -> Button(onClick = a::speak, enabled = ui.text.isNotBlank(), modifier = Modifier.testTag("speak")) { Text("Speak") }
+                    else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = a::speak, enabled = ui.text.isNotBlank(), modifier = Modifier.testTag("speak")) { Text("Speak") }
+                        if (ui.canSave) {
+                            OutlinedButton(onClick = a::save, modifier = Modifier.testTag("save")) { Text("Save") }
+                            OutlinedButton(onClick = a::share, modifier = Modifier.testTag("share")) { Text("Share") }
+                        }
+                    }
                 }
                 Text(
-                    "Generated speech is AI-made. Only use voices you have consent for.",
+                    "Generated speech is AI-made and carries an inaudible VoiceTwin watermark. Only use voices you have consent for.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

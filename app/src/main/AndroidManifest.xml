@@ -22,6 +22,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Share sheet access to generated clips only (see res/xml/shared_files.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+
         <!-- WorkManager is initialised on demand from VoiceTwinApp (custom WorkerFactory). -->
         <provider
             android:name="androidx.startup.InitializationProvider"

@@ -82,4 +82,27 @@ class WatermarkRoundTripTest {
         Log.i("WatermarkRT", "snr=$snr dB")
         assertTrue("snr=$snr", snr > 20)
     }
+
+    @Test
+    fun trimmedStart_detected() {
+        assumeModels()
+        val trimmed = watermarked.copyOfRange(37, watermarked.size) // e.g. a codec delay or an edit
+        val r = detector.detect(trimmed, 24_000)
+        Log.i("WatermarkRT", "trimmed p=${r.probability} msg=0x${r.message.toString(16)}")
+        assertTrue("p=${r.probability}", r.probability > 0.9f)
+        assertEquals(AppId.VALUE, r.message)
+    }
+
+    @Test
+    fun sentenceChunks_concatenated_detected() {
+        assumeModels()
+        val w = Watermarker { model }
+        val chunks = generateSequence(0) { it + 18_000 }.takeWhile { it < clean24k.size }
+            .map { w.apply(clean24k.copyOfRange(it, minOf(clean24k.size, it + 18_000))) }.toList()
+        val all = FloatArray(chunks.sumOf { it.size }).also { out -> var at = 0; for (c in chunks) { c.copyInto(out, at); at += c.size } }
+        val r = detector.detect(all, 24_000)
+        Log.i("WatermarkRT", "chunks p=${r.probability} msg=0x${r.message.toString(16)}")
+        assertTrue("p=${r.probability}", r.probability > 0.9f)
+        assertEquals(AppId.VALUE, r.message)
+    }
 }

@@ -4,6 +4,10 @@ import com.voicetwin.engine.api.EngineHost
 import com.voicetwin.engine.api.PackPaths
 import com.voicetwin.engine.zipvoice.ZipVoiceEngine
 import com.voicetwin.engine.zipvoice.ZipVoiceVariant
+import com.voicetwin.nativelib.OrtSessionFactory
+import com.voicetwin.safety.AudioSealPack
+import com.voicetwin.safety.WatermarkDetector
+import com.voicetwin.safety.Watermarker
 import com.voicetwin.text.TextPlanner
 import com.voicetwin.voices.VoiceRepository
 import dagger.Module
@@ -24,6 +28,17 @@ object EngineModule {
 
     @Provides
     fun synthesizer(s: RealSynthesizer): Synthesizer = s
+
+    /** AudioSeal generator, opened on the first spoken sentence. */
+    @Provides @Singleton
+    fun watermarker(paths: PackPaths, f: OrtSessionFactory): Watermarker = Watermarker { AudioSealPack.model(paths, f) }
+
+    /** AudioSeal detector, opened on the first check. */
+    @Provides @Singleton
+    fun watermarkDetector(paths: PackPaths, f: OrtSessionFactory): WatermarkDetector = WatermarkDetector { AudioSealPack.model(paths, f) }
+
+    @Provides
+    fun outputStore(s: MediaStoreOutputStore): OutputStore = s
 
     @Provides @Singleton
     fun textPlanner(): TextPlanner = TextPlanner()

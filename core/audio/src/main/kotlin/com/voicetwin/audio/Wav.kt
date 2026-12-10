@@ -10,22 +10,40 @@ class Pcm(val samples: FloatArray, val sampleRate: Int)
 
 /** Minimal RIFF/WAVE reader and writer: PCM16, mono only. */
 object Wav {
-    fun write(file: File, samples: FloatArray, sampleRate: Int) {
-        val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in samples) data.putShort((s * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray(Charsets.US_ASCII)); putInt(36 + samples.size * 2)
-            put("WAVE".toByteArray(Charsets.US_ASCII))
-            put("fmt ".toByteArray(Charsets.US_ASCII)); putInt(16)
-            putShort(1); putShort(1); putInt(sampleRate); putInt(sampleRate * 2); putShort(2); putShort(16)
-            put("data".toByteArray(Charsets.US_ASCII)); putInt(samples.size * 2)
-        }
+    /** Writes PCM16 mono atomically; [comment] adds a `LIST/INFO/ICMT` chunk (ASCII). */
+    fun write(file: File, samples: FloatArray, sampleRate: Int, comment: String? = null) {
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.outputStream().use { it.write(header.array()); it.write(data.array()) }
+        tmp.writeBytes(encode(samples, sampleRate, comment))
         if (!tmp.renameTo(file)) {
             file.delete()
             check(tmp.renameTo(file)) { "cannot rename $tmp to $file" }
         }
+    }
+
+    /** The complete WAV file: RIFF header, `fmt `, optional `LIST/INFO/ICMT`, then `data`. */
+    fun encode(samples: FloatArray, sampleRate: Int, comment: String? = null): ByteArray {
+        val list = comment?.let { listInfo(it) } ?: ByteArray(0)
+        val dataBytes = samples.size * 2
+        val bb = ByteBuffer.allocate(44 + list.size + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray(Charsets.US_ASCII)); bb.putInt(36 + list.size + dataBytes)
+        bb.put("WAVE".toByteArray(Charsets.US_ASCII))
+        bb.put("fmt ".toByteArray(Charsets.US_ASCII)); bb.putInt(16)
+        bb.putShort(1); bb.putShort(1); bb.putInt(sampleRate); bb.putInt(sampleRate * 2); bb.putShort(2); bb.putShort(16)
+        bb.put(list)
+        bb.put("data".toByteArray(Charsets.US_ASCII)); bb.putInt(dataBytes)
+        for (s in samples) bb.putShort((s * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
+        return bb.array()
+    }
+
+    private fun listInfo(comment: String): ByteArray {
+        val text = comment.toByteArray(Charsets.US_ASCII) + 0
+        val pad = text.size % 2
+        val listSize = 4 + 8 + text.size + pad
+        return ByteBuffer.allocate(8 + listSize).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("LIST".toByteArray(Charsets.US_ASCII)); putInt(listSize)
+            put("INFO".toByteArray(Charsets.US_ASCII))
+            put("ICMT".toByteArray(Charsets.US_ASCII)); putInt(text.size); put(text)
+        }.array()
     }
 
     fun read(file: File): Pcm {

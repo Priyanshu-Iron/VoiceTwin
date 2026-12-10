@@ -37,6 +37,8 @@ class SpeakScreenTest {
         override fun cancel() { log += "cancel" }
         override fun openModels() { log += "models" }
         override fun dismiss() { log += "dismiss" }
+        override fun save() { log += "save" }
+        override fun share() { log += "share" }
     }
 
     private fun show(ui: SpeakUi, a: SpeakActions = Recorder()) = rule.setContent { VoiceTwinTheme { SpeakContent(ui, a) } }
@@ -92,5 +94,22 @@ class SpeakScreenTest {
     fun noVoice_showsNotFound() {
         show(SpeakUi(phase = SpeakPhase.NoVoice))
         rule.onNodeWithText("This voice no longer exists.").assertIsDisplayed()
+    }
+
+    @Test
+    fun noAudioYet_hidesSaveAndShare() {
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = "Hi."))
+        rule.onNodeWithTag("save").assertDoesNotExist()
+        rule.onNodeWithTag("share").assertDoesNotExist()
+    }
+
+    @Test
+    fun afterAudio_saveAndShareAct_andInfoShown() {
+        val a = Recorder()
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = "Hi.", canSave = true, info = "Saved to Music/VoiceTwin"), a)
+        rule.onNodeWithTag("save").performClick()
+        rule.onNodeWithTag("share").performClick()
+        rule.onNodeWithText("Saved to Music/VoiceTwin").assertIsDisplayed()
+        assertEquals(listOf("save", "share"), a.log)
     }
 }

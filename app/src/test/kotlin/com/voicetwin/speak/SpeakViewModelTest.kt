@@ -1,6 +1,7 @@
 package com.voicetwin.speak
 
 import androidx.lifecycle.SavedStateHandle
+import com.voicetwin.audio.Pcm
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.engine.api.ReferenceClip
@@ -14,14 +15,17 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -45,6 +49,8 @@ class SpeakViewModelTest {
         val missingAsked = mutableListOf<Lang>()
         var events: (List<Utterance>) -> Flow<SpeakEvent> = { flow { emit(SpeakEvent.Sentence(0, 1)); emit(SpeakEvent.Done) } }
         var released = false
+        var output: Pcm? = null
+        override fun lastOutput(): Pcm? = output
         override fun missingPacks(lang: Lang): List<String> { missingAsked += lang; return missing[lang].orEmpty() }
         override fun speak(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<SpeakEvent> {
             calls += plan to paramsFor
@@ -53,9 +59,25 @@ class SpeakViewModelTest {
         override fun release() { released = true }
     }
 
+    private class FakeStore : OutputStore {
+        val saved = mutableListOf<Int>()
+        val shared = mutableListOf<Int>()
+        var fail = false
+        override suspend fun save(samples: FloatArray, sampleRate: Int): SavedClip {
+            if (fail) throw java.io.IOException("disk full")
+            saved += samples.size
+            return SavedClip("content://media/1", "VoiceTwin_x_AI-generated.wav", "Music/VoiceTwin")
+        }
+        override suspend fun shareCopy(samples: FloatArray, sampleRate: Int): SavedClip {
+            shared += samples.size
+            return SavedClip("content://share/2", "VoiceTwin_x_AI-generated.wav", "cache")
+        }
+    }
+
     private val voices = MutableStateFlow(listOf(voice))
     private val synth = FakeSynth()
-    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner())
+    private val store = FakeStore()
+    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner(), store)
 
     @Test
     fun speak_devanagari_usesHi_balanced8() = runTest(main) {
@@ -215,5 +237,87 @@ class SpeakViewModelTest {
         vm.setText("123")
         vm.speak(); advanceUntilIdle()
         assertEquals("one hundred twenty three", synth.calls.single().first.single().text)
+    }
+
+    @Test
+    fun save_disabledUntilAudio() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        assertFalse(vm.ui.value.canSave)
+        vm.save(); advanceUntilIdle()
+        assertTrue(store.saved.isEmpty())
+        vm.setText("Hello.")
+        synth.output = Pcm(FloatArray(2400), 24000)
+        vm.speak(); advanceUntilIdle()
+        assertTrue(vm.ui.value.canSave)
+    }
+
+    @Test
+    fun save_writesAndShowsInfo() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        synth.output = Pcm(FloatArray(2400), 24000)
+        vm.speak(); advanceUntilIdle()
+        vm.save(); advanceUntilIdle()
+        assertEquals(listOf(2400), store.saved)
+        assertEquals("Saved to Music/VoiceTwin", vm.ui.value.info)
+    }
+
+    @Test
+    fun save_failure_showsMessage() = runTest(main) {
+        store.fail = true
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        synth.output = Pcm(FloatArray(2400), 24000)
+        vm.speak(); advanceUntilIdle()
+        vm.save(); advanceUntilIdle()
+        assertEquals("Could not save the clip.", vm.ui.value.message)
+    }
+
+    @Test
+    fun share_emitsUri() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        synth.output = Pcm(FloatArray(2400), 24000)
+        vm.speak(); advanceUntilIdle()
+        val uri = async { vm.shares.first() }
+        vm.share(); advanceUntilIdle()
+        assertEquals("content://share/2", uri.await())
+        assertEquals(listOf(2400), store.shared)
+    }
+
+    @Test
+    fun cancel_keepsPartialOutputSavable() = runTest(main) {
+        synth.events = { flow { awaitCancellation() } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        vm.speak(); advanceUntilIdle()
+        assertFalse(vm.ui.value.canSave)
+        synth.output = Pcm(FloatArray(100), 24000)
+        vm.cancel(); advanceUntilIdle()
+        assertTrue(vm.ui.value.canSave)
+    }
+
+    @Test
+    fun newSpeak_clearsSaveUntilDone() = runTest(main) {
+        val gate = MutableSharedFlow<SpeakEvent>()
+        synth.output = Pcm(FloatArray(100), 24000)
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        vm.speak(); advanceUntilIdle()
+        assertTrue(vm.ui.value.canSave)
+        synth.events = { flow { gate.collect { emit(it) } } }
+        vm.speak(); advanceUntilIdle()
+        assertFalse(vm.ui.value.canSave)
+        vm.cancel(); advanceUntilIdle()
+    }
+
+    @Test
+    fun missingAudioSeal_blocksSpeak() = runTest(main) {
+        synth.missing = mapOf(Lang.EN to listOf("audioseal"))
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(SpeakPhase.MissingModels(listOf("audioseal")), vm.ui.value.phase)
+        assertTrue(synth.calls.isEmpty())
     }
 }
