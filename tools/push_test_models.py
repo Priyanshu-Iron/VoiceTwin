@@ -34,6 +34,8 @@ PACKS = {
     "audioseal": ["audioseal-16bit-generator.onnx", "audioseal-16bit-detector.onnx"],
     # Gated: copied from the local cache to the test device only, never committed or redistributed.
     "dhvaani-hi": ["text_encoder_int8.onnx", "fm_decoder_int8.onnx", "tokens.txt"],
+    # Gated, exported locally by tools/export_indicf5.py; test device only.
+    "indicf5-hi": ["indicf5_mel.onnx", "indicf5_step_int8.onnx", "vocab.txt"],
 }
 # Device path "<pack>/<file>" -> local cache path, where the cache layout differs from the pack.
 SOURCES = {
