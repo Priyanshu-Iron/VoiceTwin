@@ -9,10 +9,18 @@ import kotlinx.coroutines.sync.withLock
  */
 class EngineHost(private val factories: Map<String, () -> VoiceCloneEngine>) {
     private val mutex = Mutex()
+    private val user = Mutex()
     private val engines = mutableMapOf<String, VoiceCloneEngine>()
 
     @Volatile var loadedId: String? = null
         private set
+
+    /**
+     * Runs [block] as the only synthesis in the process (Speak, system TTS): a second caller waits.
+     * Without this, two callers on different engines would keep reloading each other's engine
+     * and could both be resident.
+     */
+    suspend fun <T> exclusive(block: suspend () -> T): T = user.withLock { block() }
 
     suspend fun acquire(engineId: String): VoiceCloneEngine = mutex.withLock {
         val factory = requireNotNull(factories[engineId]) { "unknown engine $engineId" }

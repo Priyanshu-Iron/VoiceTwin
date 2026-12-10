@@ -15,9 +15,23 @@ import java.nio.LongBuffer
  */
 class OrtIndicF5Backend(files: IndicF5Files, factory: OrtSessionFactory = OrtSessionFactory()) : IndicF5Backend {
     private val env = OrtEnvironment.getEnvironment()
-    private val melSession: OrtSession = factory.create(files.mel.path, preferAccel = false).session
-    private val stepSession: OrtSession = factory.create(files.step.path, preferAccel = false).session
-    private val vocosSession: OrtSession = factory.create(files.vocos.path, preferAccel = false).session
+    private val melSession: OrtSession
+    private val stepSession: OrtSession
+    private val vocosSession: OrtSession
+
+    init {
+        // If a later graph fails to open (e.g. out of memory on the 364 MB step graph), close the earlier ones.
+        val opened = mutableListOf<OrtSession>()
+        try {
+            for (f in listOf(files.mel, files.step, files.vocos)) opened += factory.create(f.path, preferAccel = false).session
+        } catch (e: Throwable) {
+            opened.forEach { runCatching { it.close() } }
+            throw e
+        }
+        melSession = opened[0]
+        stepSession = opened[1]
+        vocosSession = opened[2]
+    }
 
     override fun mel(audio24k: FloatArray): FloatArray =
         OnnxTensor.createTensor(env, FloatBuffer.wrap(audio24k), longArrayOf(1, audio24k.size.toLong())).use { a ->

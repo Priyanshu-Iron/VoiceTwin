@@ -99,9 +99,11 @@ class RealSynthesizer @Inject constructor(
     }
 
     override fun render(voice: VoiceProfile, plan: List<Utterance>, paramsFor: (Lang) -> SynthParams): Flow<Pcm> = flow {
-        for (u in plan) {
-            val (chunks, rate) = marked(voice, u, paramsFor(u.lang), highQuality = false)
-            chunks.collect { emit(Pcm(it, rate)) }
+        host.exclusive {
+            for (u in plan) {
+                val (chunks, rate) = marked(voice, u, paramsFor(u.lang), highQuality = false)
+                chunks.collect { emit(Pcm(it, rate)) }
+            }
         }
     }
 
@@ -110,14 +112,16 @@ class RealSynthesizer @Inject constructor(
         synchronized(output) { output.clear() }
         val counts = plan.map { Sentences.split(it.text).size }
         val total = counts.sum()
-        var offset = 0
-        for ((k, u) in plan.withIndex()) {
-            val (chunks, rate) = marked(voice, u, paramsFor(u.lang), highQuality)
-            val base = offset
-            player.play(chunks.map { it.also { c -> record(c, rate) } }, rate) { i ->
-                trySend(SpeakEvent.Sentence(base + i, total))
+        host.exclusive {
+            var offset = 0
+            for ((k, u) in plan.withIndex()) {
+                val (chunks, rate) = marked(voice, u, paramsFor(u.lang), highQuality)
+                val base = offset
+                player.play(chunks.map { it.also { c -> record(c, rate) } }, rate) { i ->
+                    trySend(SpeakEvent.Sentence(base + i, total))
+                }
+                offset += counts[k]
             }
-            offset += counts[k]
         }
         send(SpeakEvent.Done)
     }

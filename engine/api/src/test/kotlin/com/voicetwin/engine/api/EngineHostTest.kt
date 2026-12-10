@@ -1,6 +1,10 @@
 package com.voicetwin.engine.api
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -67,5 +71,19 @@ class EngineHostTest {
         val h = EngineHost(mapOf("x" to { object : VoiceCloneEngine by Fake("x") { override suspend fun load() = throw MissingModelException(listOf("p")) } }))
         assertThrows(MissingModelException::class.java) { runBlocking { h.acquire("x") } }
         assertNull(h.loadedId)
+    }
+
+    @Test
+    fun exclusive_runsOneSynthesisAtATime() = runBlocking {
+        val events = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        val first = launch { host.exclusive { events += "speak start"; gate.await(); events += "speak end" } }
+        yield()
+        val second = launch { host.exclusive { events += "tts start" } }
+        yield()
+        assertEquals(listOf("speak start"), events)
+        gate.complete(Unit)
+        joinAll(first, second)
+        assertEquals(listOf("speak start", "speak end", "tts start"), events)
     }
 }

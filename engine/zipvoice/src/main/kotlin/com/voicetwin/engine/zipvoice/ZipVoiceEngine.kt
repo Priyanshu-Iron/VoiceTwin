@@ -69,13 +69,12 @@ class ZipVoiceEngine(
         var promptTokens: Array<String>? = null
         for (sentence in sentences) {
             val chunk = mutex.withLock {
-                val b = ensureLoaded()
-                val tokens = tokenizer?.let { tok ->
-                    val p = promptTokens ?: tok.tokens(ref.text).also { promptTokens = it }
-                    arrayOf(p, tok.tokens(sentence))
-                }
-                synchronized(state) { busy = true }
+                val b = acquireBusy()
                 try {
+                    val tokens = tokenizer?.let { tok ->
+                        val p = promptTokens ?: tok.tokens(ref.text).also { promptTokens = it }
+                        arrayOf(p, tok.tokens(sentence))
+                    }
                     b.generate(TtsRequest(sentence, refAudio, refSr, ref.text, params.numSteps, params.speed, tokens)) { job.isActive }
                 } finally {
                     synchronized(state) {
@@ -92,6 +91,14 @@ class ZipVoiceEngine(
             if (chunk.isNotEmpty()) emit(chunk)
         }
     }.flowOn(compute)
+
+    /** The loaded backend, marked busy under the lock [unload] takes, so it cannot be freed mid-call. */
+    private fun acquireBusy(): TtsBackend {
+        while (true) {
+            ensureLoaded()
+            synchronized(state) { backend?.let { busy = true; return it } }
+        }
+    }
 
     private fun ensureLoaded(): TtsBackend {
         synchronized(state) { backend?.let { return it } }

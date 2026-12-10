@@ -94,10 +94,9 @@ class IndicF5Engine(
         var refMel: FloatArray? = null
         for (sentence in sentences) {
             val chunk = mutex.withLock {
-                val b = ensureLoaded()
-                val tok = checkNotNull(tokenizer)
-                synchronized(state) { busy = true }
+                val b = acquireBusy()
                 try {
+                    val tok = checkNotNull(tokenizer)
                     val mel = refMel ?: b.mel(prompt.audio).also { refMel = it }
                     generate(b, tok, prompt, mel, ref.text, sentence, params, rng)
                 } finally {
@@ -154,6 +153,14 @@ class IndicF5Engine(
         val wav = b.vocode(x.copyOfRange(f.refFrames * MEL, total * MEL), genFrames)
         if (prompt.outScale != 1f) for (i in wav.indices) wav[i] *= prompt.outScale
         return wav
+    }
+
+    /** The loaded backend, marked busy under the lock [unload] takes, so it cannot be freed mid-call. */
+    private fun acquireBusy(): IndicF5Backend {
+        while (true) {
+            ensureLoaded()
+            synchronized(state) { backend?.let { busy = true; return it } }
+        }
     }
 
     private fun ensureLoaded(): IndicF5Backend {
