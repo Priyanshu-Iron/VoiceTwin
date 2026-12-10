@@ -1,0 +1,49 @@
+package com.voicetwin.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.voicetwin.engine.api.Lang
+import com.voicetwin.engine.api.ReferenceClip
+import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.ui.theme.VoiceTwinTheme
+import com.voicetwin.voices.VoicesContent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class VoicesScreenTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val voice = VoiceProfile(
+        "v1", "Priya",
+        mapOf(Lang.HI to ReferenceClip(Lang.HI, "/x/ref_hi_24k.wav", "नमस्ते"), Lang.EN to ReferenceClip(Lang.EN, "/x/ref_en_24k.wav", "hello")),
+        1_700_000_000_000, consentVerified = true,
+    )
+
+    @Test
+    fun voicesList_showsProfilesAndConsentChip() {
+        rule.setContent { VoiceTwinTheme { VoicesContent(listOf(voice), {}, {}) } }
+        rule.onNodeWithText("Priya").assertIsDisplayed()
+        rule.onNodeWithTag("consent:v1").assertIsDisplayed()
+        rule.onNodeWithText("HI").assertIsDisplayed()
+        rule.onNodeWithText("EN").assertIsDisplayed()
+    }
+
+    @Test
+    fun deleteVoice_requiresConfirmation() {
+        val deleted = mutableListOf<String>()
+        rule.setContent { VoiceTwinTheme { VoicesContent(listOf(voice), {}, { deleted += it }) } }
+        rule.onNodeWithTag("delete:v1").performClick()
+        assertTrue(deleted.isEmpty())
+        rule.onNodeWithText("Delete Priya?").assertIsDisplayed()
+        rule.onNodeWithTag("confirmDelete").performClick()
+        assertEquals(listOf("v1"), deleted)
+    }
+}

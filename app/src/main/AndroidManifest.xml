@@ -4,6 +4,8 @@
 
     <!-- Model downloads only (WorkManager). No analytics, no audio upload. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Create Voice records the reference takes; audio never leaves the phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:name=".VoiceTwinApp"

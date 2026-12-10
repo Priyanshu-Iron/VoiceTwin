@@ -1,0 +1,99 @@
+package com.voicetwin.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.voicetwin.createvoice.CreateVoiceActions
+import com.voicetwin.createvoice.CreateVoiceContent
+import com.voicetwin.createvoice.CreateVoiceState
+import com.voicetwin.createvoice.RejectReason
+import com.voicetwin.createvoice.message
+import com.voicetwin.engine.api.Lang
+import com.voicetwin.ui.theme.VoiceTwinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CreateVoiceScreenTest {
+    @get:Rule val rule = createComposeRule()
+
+    private class Rec : CreateVoiceActions {
+        val calls = mutableListOf<String>()
+        override fun start() { calls += "start" }
+        override fun stop() { calls += "stop" }
+        override fun retry() { calls += "retry" }
+        override fun editRefText(text: String) { calls += "edit" }
+        override fun play() { calls += "play" }
+        override fun accept() { calls += "accept" }
+        override fun setName(name: String) { calls += "name" }
+        override fun save() { calls += "save" }
+        override fun openModels() { calls += "models" }
+        override fun openSettings() { calls += "settings" }
+    }
+
+    private val sentence = "मेरी सहमति है कि इस ऐप में मेरी आवाज़ की नकल बने, आज आसमान में हल्के बादल हैं।"
+
+    private fun show(state: CreateVoiceState, micDenied: Boolean = false, rec: Rec = Rec()): Rec {
+        rule.setContent { VoiceTwinTheme { CreateVoiceContent(state, micDenied, rec) } }
+        return rec
+    }
+
+    @Test
+    fun ready_showsConsentSentence() {
+        val rec = show(CreateVoiceState.Ready(Lang.HI, sentence))
+        rule.onNodeWithText(sentence).assertIsDisplayed()
+        rule.onNodeWithTag("startRecording").performClick()
+        assertEquals(listOf("start"), rec.calls)
+    }
+
+    @Test
+    fun recording_stopDisabledBefore6s() {
+        var state by mutableStateOf<CreateVoiceState>(CreateVoiceState.Recording(Lang.HI, sentence, -20f, 3000))
+        rule.setContent { VoiceTwinTheme { CreateVoiceContent(state, false, Rec()) } }
+        rule.onNodeWithTag("stopRecording").assertIsNotEnabled()
+        state = CreateVoiceState.Recording(Lang.HI, sentence, -20f, 6500)
+        rule.onNodeWithTag("stopRecording").assertIsEnabled()
+        rule.onNodeWithTag("level").assertIsDisplayed()
+    }
+
+    @Test
+    fun rejected_showsReasonCopy_andRetry() {
+        val rec = show(CreateVoiceState.Rejected(Lang.EN, "s", listOf(RejectReason.TOO_NOISY, RejectReason.CONSENT_MISMATCH), "hello"))
+        rule.onNodeWithText("• ${RejectReason.TOO_NOISY.message()}").assertIsDisplayed()
+        rule.onNodeWithText("• ${RejectReason.CONSENT_MISMATCH.message()}").assertIsDisplayed()
+        rule.onNodeWithTag("retry").performClick()
+        assertEquals(listOf("retry"), rec.calls)
+    }
+
+    @Test
+    fun review_acceptDisabledWhenRefTextBlank() {
+        show(CreateVoiceState.Review(Lang.HI, "  ", "asr text", 0.05f, null))
+        rule.onNodeWithTag("accept").assertIsNotEnabled()
+    }
+
+    @Test
+    fun missingModels_showsInstallPrompt() {
+        val rec = show(CreateVoiceState.MissingModels(listOf("asr-omni", "silero-vad")))
+        rule.onNodeWithTag("missingPacks").assertIsDisplayed()
+        rule.onNodeWithTag("setupModels").performClick()
+        assertEquals(listOf("models"), rec.calls)
+    }
+
+    @Test
+    fun micDenied_showsExplanationAndSettings() {
+        val rec = show(CreateVoiceState.Ready(Lang.HI, sentence), micDenied = true)
+        rule.onNodeWithTag("micDenied").assertIsDisplayed()
+        rule.onNodeWithTag("openSettings").performClick()
+        assertEquals(listOf("settings"), rec.calls)
+    }
+}

@@ -1,0 +1,190 @@
+package com.voicetwin.createvoice
+
+import com.voicetwin.asr.MissingModelException
+import com.voicetwin.audio.RecorderEvent
+import com.voicetwin.audio.TakeRecorder
+import com.voicetwin.engine.api.Lang
+import com.voicetwin.engine.api.ReferenceClip
+import com.voicetwin.engine.api.SpeakerEmbedder
+import com.voicetwin.engine.api.SpeechDetector
+import com.voicetwin.engine.api.Transcriber
+import com.voicetwin.engine.api.Transcript
+import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.safety.ConsentPool
+import com.voicetwin.voices.NewTake
+import java.util.Random
+import javax.inject.Provider
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CreateVoiceViewModelTest {
+    private val main = StandardTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(main)
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private val pool = ConsentPool(
+        hi = listOf("मेरी सहमति है कि इस ऐप में मेरी आवाज़ की नकल बने, आज बादल हैं", "इस ऐप को मेरी आवाज़ की नकल बनाने की मेरी सहमति है, फूल खिले हैं"),
+        en = listOf("I agree that this app may copy my voice, and the train left early", "This app has my consent to clone my voice, a breeze moved"),
+    )
+
+    private fun raw(): FloatArray {
+        val rnd = Random(3)
+        return FloatArray(6 * 48000) { i ->
+            val tone = if (i in 48000 until 5 * 48000) 0.1 * sqrt(2.0) * sin(2 * PI * 200 * i / 48000) else 0.0
+            (tone + 1e-4 * rnd.nextGaussian()).toFloat()
+        }
+    }
+
+    private class Asr : Transcriber {
+        var text = ""
+        var calls = 0
+        override suspend fun transcribe(samples: FloatArray, sr: Int, lang: Lang?): Transcript { calls++; return Transcript(text, lang) }
+    }
+
+    private class Recorder(private val hang: Boolean = false, private val samples: () -> FloatArray) : TakeRecorder {
+        override fun record(maxMs: Long, stop: StateFlow<Boolean>): Flow<RecorderEvent> = flow {
+            emit(RecorderEvent.Level(-20f, 50))
+            if (hang) awaitCancellation()
+            emit(RecorderEvent.Finished(samples()))
+        }
+    }
+
+    private class Env : CreateVoiceEnv {
+        var missing = emptyList<String>()
+        var saveError: Exception? = null
+        val saved = mutableListOf<Pair<String, List<NewTake>>>()
+        var released = false
+        override suspend fun missingPacks() = missing
+        override suspend fun save(name: String, takes: List<NewTake>): VoiceProfile {
+            saveError?.let { throw it }
+            saved += name to takes
+            return VoiceProfile("id-1", name, takes.associate { it.lang to ReferenceClip(it.lang, "x", it.refText) }, 0, true)
+        }
+        override suspend fun play(samples: FloatArray, sampleRate: Int) = Unit
+        override fun release() { released = true }
+    }
+
+    private val asr = Asr()
+    private val env = Env()
+    private val firstEmbeddings = mutableListOf<FloatArray?>()
+
+    private fun TestScope.vm(recorder: TakeRecorder = Recorder { raw() }): CreateVoiceViewModel {
+        val vad = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 80000) }
+        val spk = object : SpeakerEmbedder { override suspend fun embed(samples16k: FloatArray) = floatArrayOf(1f, 0f) }
+        val processor = object : TakeProcessing {
+            val real = TakeProcessor(Provider { vad }, Provider { asr }, Provider { spk }, main)
+            override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome {
+                firstEmbeddings += firstEmbedding
+                return real.process(raw48k, lang, consentSentence, firstEmbedding)
+            }
+        }
+        return CreateVoiceViewModel(recorder, processor, pool, env).also { advanceUntilIdle() }
+    }
+
+    private fun readCorrectly(vm: CreateVoiceViewModel) {
+        asr.text = (vm.state.value as CreateVoiceState.Ready).sentence + " and some more words"
+    }
+
+    @Test
+    fun fullFlow_hiThenEn_saves() = runTest(main) {
+        val vm = vm()
+        assertEquals(Lang.HI, (vm.state.value as CreateVoiceState.Ready).lang)
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        assertTrue(vm.state.value.toString(), vm.state.value is CreateVoiceState.Review)
+        vm.accept(); advanceUntilIdle()
+        assertEquals(Lang.EN, (vm.state.value as CreateVoiceState.Ready).lang)
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        vm.editRefText("Edited English text"); vm.accept(); advanceUntilIdle()
+        assertTrue(vm.state.value is CreateVoiceState.Naming)
+        vm.setName("Priya"); vm.save(); advanceUntilIdle()
+        assertEquals("id-1", (vm.state.value as CreateVoiceState.Saved).profileId)
+        assertEquals(null, firstEmbeddings[0])
+        assertTrue(firstEmbeddings[1]!!.contentEquals(floatArrayOf(1f, 0f)))
+        val (name, takes) = env.saved.single()
+        assertEquals("Priya", name)
+        assertEquals("Edited English text", takes.first { it.lang == Lang.EN }.refText)
+    }
+
+    @Test
+    fun rejected_retry_newSentence() = runTest(main) {
+        val vm = vm()
+        val first = (vm.state.value as CreateVoiceState.Ready).sentence
+        asr.text = "something unrelated entirely, nothing like the consent sentence at all"
+        vm.start(); advanceUntilIdle()
+        val r = vm.state.value as CreateVoiceState.Rejected
+        assertEquals(listOf(RejectReason.CONSENT_MISMATCH), r.reasons)
+        vm.retry(); advanceUntilIdle()
+        val again = vm.state.value as CreateVoiceState.Ready
+        assertEquals(Lang.HI, again.lang)
+        assertNotEquals(first, again.sentence)
+    }
+
+    @Test
+    fun backgroundDuringRecording_discardsTake() = runTest(main) {
+        val vm = vm(Recorder(hang = true) { raw() })
+        val sentence = (vm.state.value as CreateVoiceState.Ready).sentence
+        vm.start(); advanceUntilIdle()
+        assertTrue(vm.state.value is CreateVoiceState.Recording)
+        vm.cancelRecording(); advanceUntilIdle()
+        assertEquals(CreateVoiceState.Ready(Lang.HI, sentence), vm.state.value)
+        assertEquals(0, asr.calls)
+    }
+
+    @Test
+    fun missingModels_state() = runTest(main) {
+        env.missing = listOf("asr-omni")
+        val vm = vm()
+        assertEquals(CreateVoiceState.MissingModels(listOf("asr-omni")), vm.state.value)
+        env.missing = emptyList()
+        vm.recheckModels(); advanceUntilIdle()
+        assertTrue(vm.state.value is CreateVoiceState.Ready)
+    }
+
+    @Test
+    fun missingModelDuringProcessing_showsMissing() = runTest(main) {
+        val vm = vm()
+        asr.text = "x"
+        val throwing = object : TakeProcessing {
+            override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome =
+                throw MissingModelException(listOf("silero-vad"))
+        }
+        val vm2 = CreateVoiceViewModel(Recorder { raw() }, throwing, pool, env).also { advanceUntilIdle() }
+        vm2.start(); advanceUntilIdle()
+        assertEquals(CreateVoiceState.MissingModels(listOf("silero-vad")), vm2.state.value)
+        vm.hashCode()
+    }
+
+    @Test
+    fun saveFailure_showsFailed() = runTest(main) {
+        val vm = vm()
+        readCorrectly(vm); vm.start(); advanceUntilIdle(); vm.accept(); advanceUntilIdle()
+        readCorrectly(vm); vm.start(); advanceUntilIdle(); vm.accept(); advanceUntilIdle()
+        env.saveError = IllegalStateException("disk full")
+        vm.setName("A"); vm.save(); advanceUntilIdle()
+        assertTrue((vm.state.value as CreateVoiceState.Failed).message.contains("disk full"))
+        env.saveError = null
+        vm.retry(); advanceUntilIdle()
+        assertEquals(CreateVoiceState.Naming("A"), vm.state.value)
+    }
+}

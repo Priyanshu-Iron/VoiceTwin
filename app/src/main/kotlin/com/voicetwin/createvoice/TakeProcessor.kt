@@ -26,6 +26,10 @@ sealed interface TakeOutcome {
     ) : TakeOutcome
 }
 
+fun interface TakeProcessing {
+    suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome
+}
+
 /**
  * One recorded take → gates → VAD trim → 24 kHz normalised reference → ASR → consent check →
  * speaker check against the first take (design §8.3). Stops at the first stage that rejects.
@@ -35,8 +39,8 @@ class TakeProcessor(
     private val transcriber: Provider<Transcriber>,
     private val embedder: Provider<SpeakerEmbedder>,
     private val compute: CoroutineDispatcher,
-) {
-    suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome =
+) : TakeProcessing {
+    override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome =
         withContext(compute) {
             val x16 = Resampler.resample(raw48k, 48000, 16000)
             val segs = detector.get().segments(x16)
