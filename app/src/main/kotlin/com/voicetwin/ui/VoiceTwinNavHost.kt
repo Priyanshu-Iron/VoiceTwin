@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.voicetwin.ui.licenses.LicensesRoute
+import com.voicetwin.ui.models.ModelsRoute
 
 object Routes {
     const val ONBOARDING = "onboarding"
@@ -31,8 +33,10 @@ fun VoiceTwinNavHost() {
                 Button(onClick = { nav.navigate(Routes.LICENSES) }) { Text("Licenses") }
             }
         }
-        composable(Routes.MODELS) { Placeholder("Models", "Model setup (Task 1.7)") {} }
-        composable(Routes.LICENSES) { Placeholder("Licenses", "Model licenses (Task 1.7)") {} }
+        composable(Routes.MODELS) {
+            ModelsRoute(onBack = { nav.popBackStack() }, onLicenses = { nav.navigate(Routes.LICENSES) })
+        }
+        composable(Routes.LICENSES) { LicensesRoute(onBack = { nav.popBackStack() }) }
     }
 }
 
