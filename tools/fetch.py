@@ -45,6 +45,13 @@ HF_PACKS: dict[str, tuple[str, str, list[str] | None]] = {
         ["README.md", "config.json", "model.json", "tokens.txt", "samples/*", "_backend/**", "*.py"],
     ),
     "indicf5-hf": ("ai4bharat/IndicF5", "fb652a96e508091045890dae5bb99fe511facbcf", None),
+    # P8 spike only (desktop): community bidirectional ONNX export of k2-fsa/OmniVoice (weights CC-BY-NC;
+    # Higgs Audio v2 codec under the Boson community licence). int4 backbone + components, about 760 MB.
+    "omnivoice-onnx": (
+        "Emerald7664/OmniVoice-Onnx-bidirectional",
+        "8e7eecb11967356bf19676fd3ce9835fc0ca6f80",
+        ["README.md", "int4/*", "components/*", "tokenizer.json", "tokenizer_config.json"],
+    ),
 }
 
 
