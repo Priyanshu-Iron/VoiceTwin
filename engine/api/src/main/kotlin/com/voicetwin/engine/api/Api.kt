@@ -37,3 +37,13 @@ data class Transcript(val text: String, val lang: Lang?)
 interface Transcriber {
     suspend fun transcribe(samples: FloatArray, sr: Int, lang: Lang?): Transcript
 }
+
+/** Voice activity detection: speech ranges as 16 kHz sample indices (end exclusive). */
+interface SpeechDetector {
+    suspend fun segments(samples16k: FloatArray): List<IntRange>
+}
+
+/** Speaker embedding of 16 kHz audio, for same-speaker checks. */
+interface SpeakerEmbedder {
+    suspend fun embed(samples16k: FloatArray): FloatArray
+}

@@ -24,6 +24,7 @@ URL_PACKS: dict[str, list[str]] = {
     "lexicon-en-us": [f"{GH}/tts-models/lexicon-en-us.txt"],
     "whisper-tiny": [f"{GH}/asr-models/sherpa-onnx-whisper-tiny.tar.bz2"],
     "whisper-small": [f"{GH}/asr-models/sherpa-onnx-whisper-small.tar.bz2"],
+    "asr-omni": [f"{GH}/asr-models/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05.tar.bz2"],
     "silero-vad": [f"{GH}/asr-models/silero_vad.onnx"],
     "spk-wespeaker": [f"{GH}/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx"],
 }

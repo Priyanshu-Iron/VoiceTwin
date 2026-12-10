@@ -274,6 +274,13 @@ The results decide how many takes Create Voice needs (§14).
 - NPU (QNN) experiments on the phone.
 - Optional denoise.
 
+## 13a. Changes after P2 measurement
+
+- **ASR is Omnilingual ASR 300M v2 int8 (CTC, Apache-2.0) for Hindi and English, not Whisper.**
+  On FLEURS Hindi its mean CER was 0.07, against 0.35 for Whisper-small int8, which truncates and hallucinates on Devanagari.
+  The pack is `asr-omni`. See `docs/spikes/2026-12-asr-hindi-eval.md`.
+- **Hindi test audio:** the user's own recordings when present; otherwise Google FLEURS Hindi clips (CC-BY-4.0), local only.
+
 ## 14. User decisions (2026-12-10)
 
 - **One recording per language.** Create Voice records two takes in one session:

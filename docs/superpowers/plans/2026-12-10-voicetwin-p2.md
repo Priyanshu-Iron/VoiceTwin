@@ -19,6 +19,8 @@
 - `docs/original-brief.md`.
 - Builds on `docs/superpowers/plans/2026-12-10-voicetwin-p0-p1.md` (P1 is done).
 
+> **Ruling (Task 2.4, measured):** Whisper is replaced by Omnilingual ASR 300M v2 int8, pack `asr-omni`, used for both languages. Required packs are `silero-vad`, `asr-omni` and `spk-wespeaker`. Read "Whisper" below as this transcriber. Evidence: `docs/spikes/2026-12-asr-hindi-eval.md`.
+
 ## Global Constraints
 
 - Everything in the P0–P1 plan's Global Constraints still applies: package `com.voicetwin`, the ABIs, no network except the model downloader, the main thread never blocks, sherpa-onnx 2.0.4, third-party file rules, HF token rules, and the commit trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
