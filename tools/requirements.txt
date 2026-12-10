@@ -1,0 +1,8 @@
+sherpa-onnx==2.0.4
+onnxruntime==1.32.0
+numpy==2.4.6
+soundfile==0.14.0
+scipy==1.17.1
+huggingface_hub==2.6.0
+jiwer==4.0.0
+onnx==1.23.2
