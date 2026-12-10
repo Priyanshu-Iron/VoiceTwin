@@ -26,21 +26,23 @@ import org.junit.Test
 class TakeProcessorTest {
     private val sentence = "I agree that this app may copy my voice, and the morning train left the station early."
 
-    /** 48 kHz: 1 s near-silence, 4 s tone at [rms], 1 s near-silence. */
-    private fun raw(rms: Double = 0.1): FloatArray {
+    /** 48 kHz: 1 s near-silence, [toneSec] s tone at [rms], 1 s near-silence. */
+    private fun raw(rms: Double = 0.1, toneSec: Int = 4, gap: IntRange = IntRange.EMPTY): FloatArray {
         val rnd = Random(3)
         val a = rms * sqrt(2.0)
-        return FloatArray(6 * 48000) { i ->
-            val tone = if (i in 48000 until 5 * 48000) a * sin(2 * PI * 200 * i / 48000) else 0.0
+        return FloatArray((toneSec + 2) * 48000) { i ->
+            val tone = if (i in 48000 until (toneSec + 1) * 48000 && i !in gap) a * sin(2 * PI * 200 * i / 48000) else 0.0
             (tone + 1e-4 * rnd.nextGaussian()).toFloat()
         }
     }
 
-    private class FakeAsr(var text: String) : Transcriber {
+    private class FakeAsr(var text: String, val promptText: String = text) : Transcriber {
         var calls = 0
+        val lengths = mutableListOf<Int>()
         override suspend fun transcribe(samples: FloatArray, sr: Int, lang: Lang?): Transcript {
             calls++
-            return Transcript(text, lang)
+            lengths += samples.size
+            return Transcript(if (calls == 1) text else promptText, lang)
         }
     }
 
@@ -129,5 +131,34 @@ class TakeProcessorTest {
         val p = TakeProcessor(Provider { throw MissingModelException(listOf("silero-vad")) }, Provider { FakeAsr(sentence) },
             Provider { FakeSpk(floatArrayOf(1f)) }, Dispatchers.Unconfined)
         assertThrows(MissingModelException::class.java) { runBlocking { p.process(raw(), Lang.EN, sentence, null) } }
+    }
+
+    @Test
+    fun accepted_hasPromptRangeAndAsr() = runTest {
+        // 8 s of tone (1–9 s) with a pause: VAD segments 1.0–4.0 s and 4.4–9.0 s
+        val twoSegs = object : SpeechDetector {
+            override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 64000, 70400 until 144000)
+        }
+        val asr = FakeAsr("$sentence and more words here", promptText = "the morning train")
+        val out = processor(asr, FakeSpk(floatArrayOf(1f)), twoSegs, StandardTestDispatcher(testScheduler))
+            .process(raw(toneSec = 8, gap = 4 * 48000 until 4 * 48000 + 19200), Lang.EN, sentence, null) as TakeOutcome.Accepted
+        // span = 0.9–9.1 s; prompt = second segment 4.3–9.1 s (4.8 s) -> ref24k indices (4.3-0.9)*24000 ..
+        val r = out.take.promptRange24k!!
+        assertEquals(3.4 * 24000, r.first.toDouble(), 3.0)
+        assertEquals(out.take.ref24k.size - 1, r.last)
+        assertEquals("the morning train", out.take.promptAsr)
+        assertEquals(2, asr.calls)
+        assertEquals(4.8 * 16000, asr.lengths[1].toDouble(), 2.0)
+    }
+
+    @Test
+    fun noFittingRun_promptNull() = runTest {
+        val long = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 144000) }
+        val asr = FakeAsr(sentence)
+        val out = processor(asr, FakeSpk(floatArrayOf(1f)), long, StandardTestDispatcher(testScheduler))
+            .process(raw(toneSec = 8), Lang.EN, sentence, null) as TakeOutcome.Accepted
+        assertEquals(null, out.take.promptRange24k)
+        assertEquals(null, out.take.promptAsr)
+        assertEquals(1, asr.calls)
     }
 }

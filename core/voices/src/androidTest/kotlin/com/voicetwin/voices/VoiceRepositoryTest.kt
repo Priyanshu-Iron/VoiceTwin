@@ -37,12 +37,39 @@ class VoiceRepositoryTest {
         root.deleteRecursively()
     }
 
-    private fun take(lang: Lang, cer: Float = 0.05f, sim: Float? = if (lang == Lang.EN) 0.8f else null, text: String = "hello there") =
+    private fun take(
+        lang: Lang, cer: Float = 0.05f, sim: Float? = if (lang == Lang.EN) 0.8f else null, text: String = "hello there",
+        prompt: IntRange? = null, promptAsr: String? = null,
+    ) =
         NewTake(
             lang = lang, ref24k = FloatArray(24000) { 0.1f }, raw48k = FloatArray(48000) { 0.05f },
             refText = text, asrText = text, consentSentence = "consent $lang", consentCer = cer,
-            speakerSim = sim, snrDb = 30f, speechSec = 5f,
+            speakerSim = sim, snrDb = 30f, speechSec = 5f, promptRange24k = prompt, promptAsr = promptAsr,
         )
+
+    @Test
+    fun savesPromptWavAndAlignedText() = runBlocking {
+        val p = repo.save(
+            "P",
+            listOf(
+                take(Lang.HI, text = "मेरी सहमति है कि इस ऐप में", prompt = 6000..17999, promptAsr = "सहमति है कि इस एप"),
+                take(Lang.EN),
+            ),
+        )
+        val hi = p.promptFor(Lang.HI)!!
+        assertTrue(hi.wavPath.endsWith("prompt_hi_24k.wav"))
+        assertEquals(12000, Wav.read(File(hi.wavPath)).samples.size)
+        assertEquals("सहमति है कि इस ऐप", hi.text)
+        assertEquals(p, repo.voices.first().single())
+    }
+
+    @Test
+    fun profileWithoutPrompt_fallsBackToRef() = runBlocking {
+        val p = repo.save("P", listOf(take(Lang.HI), take(Lang.EN)))
+        assertTrue(p.prompts.isEmpty())
+        assertEquals(p.refs[Lang.EN], p.promptFor(Lang.EN))
+        assertFalse(File(root, "${p.id}/prompt_en_24k.wav").exists())
+    }
 
     @Test
     fun save_writesFilesAndRow_flowEmitsProfile() = runBlocking {

@@ -13,7 +13,12 @@ data class VoiceProfile(
     val refs: Map<Lang, ReferenceClip>,
     val createdAt: Long,
     val consentVerified: Boolean,
-)
+    /** Short (3–6 s) engine prompts cut from [refs]; missing for profiles saved before P3. */
+    val prompts: Map<Lang, ReferenceClip> = emptyMap(),
+) {
+    /** What the live engines clone from: the short prompt when there is one, else the whole take. */
+    fun promptFor(lang: Lang): ReferenceClip? = prompts[lang] ?: refs[lang]
+}
 
 data class SynthParams(val numSteps: Int, val speed: Float = 1f, val guidanceScale: Float? = null) {
     init {

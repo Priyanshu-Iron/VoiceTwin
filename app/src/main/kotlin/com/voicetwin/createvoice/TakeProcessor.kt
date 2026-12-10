@@ -1,6 +1,7 @@
 package com.voicetwin.createvoice
 
 import com.voicetwin.audio.Preprocess
+import com.voicetwin.audio.PromptCrop
 import com.voicetwin.audio.QualityGate
 import com.voicetwin.audio.Resampler
 import com.voicetwin.engine.api.Lang
@@ -32,7 +33,8 @@ fun interface TakeProcessing {
 
 /**
  * One recorded take → gates → VAD trim → 24 kHz normalised reference → ASR → consent check →
- * speaker check against the first take (design §8.3). Stops at the first stage that rejects.
+ * speaker check against the first take (design §8.3) → engine prompt slice. Stops at the first
+ * stage that rejects.
  */
 class TakeProcessor(
     private val detector: Provider<SpeechDetector>,
@@ -64,11 +66,20 @@ class TakeProcessor(
             if (sim != null && sim < SpeakerCheck.MIN_SIM) {
                 return@withContext TakeOutcome.Rejected(listOf(RejectReason.SPEAKER_MISMATCH), transcript, consent.cer, sim)
             }
+            // Engine prompt: a 3–6 s VAD-bounded slice (P0 finding), mapped from 16 kHz to ref24k indices.
+            val crop16 = PromptCrop.pick(segs, x16.size)
+            val promptRange = crop16?.let { c ->
+                val a = ((c.first - span.first) * 3 / 2).coerceIn(0, ref24k.size - 1)
+                val b = (((c.last + 1 - span.first) * 3 / 2).coerceAtMost(ref24k.size)) - 1
+                a..b
+            }
+            val promptAsr = crop16?.let { c -> transcriber.get().transcribe(x16.copyOfRange(c.first, c.last + 1), 16000, lang).text }
             TakeOutcome.Accepted(
                 NewTake(
                     lang = lang, ref24k = ref24k, raw48k = raw48k, refText = transcript, asrText = transcript,
                     consentSentence = consentSentence, consentCer = consent.cer, speakerSim = sim,
                     snrDb = report.snrDb, speechSec = report.speechSec,
+                    promptRange24k = promptRange, promptAsr = promptAsr,
                 ),
                 emb,
             )

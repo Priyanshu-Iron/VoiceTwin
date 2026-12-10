@@ -1,5 +1,6 @@
 package com.voicetwin.voices
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -38,6 +39,9 @@ data class TakeEntity(
     val snrDb: Float,
     val speechSec: Float,
     val rawPath: String,
+    /** Engine prompt slice (v2); null for takes saved before the prompt crop. */
+    val promptPath: String? = null,
+    val promptText: String? = null,
 )
 
 data class VoiceWithTakes(
@@ -75,7 +79,12 @@ abstract class VoiceDao {
     }
 }
 
-@Database(entities = [VoiceEntity::class, TakeEntity::class], version = 1, exportSchema = true)
+@Database(
+    entities = [VoiceEntity::class, TakeEntity::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class VoiceDb : RoomDatabase() {
     abstract fun voiceDao(): VoiceDao
 }

@@ -4,6 +4,7 @@ import com.voicetwin.audio.Wav
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.ReferenceClip
 import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.text.WordAlign
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,6 +25,10 @@ class NewTake(
     val speakerSim: Float?,
     val snrDb: Float,
     val speechSec: Float,
+    /** Engine prompt inside [ref24k] (3–6 s, see PromptCrop); null = use the whole take. */
+    val promptRange24k: IntRange? = null,
+    /** ASR transcript of the prompt slice; aligned to the final [refText] when saving. */
+    val promptAsr: String? = null,
 )
 
 /**
@@ -58,6 +63,7 @@ class VoiceRepository(
                 Wav.write(File(tmp, "ref_${l}_24k.wav"), t.ref24k, 24000)
                 Wav.write(File(tmp, "raw_${l}_48k.wav"), t.raw48k, 48000)
                 File(tmp, "asr_$l.txt").writeText(t.asrText, Charsets.UTF_8)
+                t.promptRange24k?.let { r -> Wav.write(File(tmp, "prompt_${l}_24k.wav"), t.ref24k.copyOfRange(r.first, r.last + 1), 24000) }
             }
             check(tmp.renameTo(dir)) { "cannot move $tmp to $dir" }
             val voice = VoiceEntity(id, n, System.currentTimeMillis(), consentVerified = true)
@@ -68,6 +74,8 @@ class VoiceRepository(
                     refText = t.refText.trim(), asrText = t.asrText, consentSentence = t.consentSentence,
                     consentCer = t.consentCer, speakerSim = t.speakerSim, snrDb = t.snrDb, speechSec = t.speechSec,
                     rawPath = File(dir, "raw_${l}_48k.wav").absolutePath,
+                    promptPath = t.promptRange24k?.let { File(dir, "prompt_${l}_24k.wav").absolutePath },
+                    promptText = t.promptRange24k?.let { WordAlign.window(t.refText.trim(), t.promptAsr.orEmpty()) },
                 )
             }
             dao.insert(voice, rows)
@@ -98,6 +106,11 @@ class VoiceRepository(
         refs = takes.associate { t -> Lang.valueOf(t.lang).let { it to ReferenceClip(it, t.refPath, t.refText) } },
         createdAt = voice.createdAt,
         consentVerified = voice.consentVerified,
+        prompts = takes.mapNotNull { t ->
+            val path = t.promptPath ?: return@mapNotNull null
+            val text = t.promptText?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            Lang.valueOf(t.lang).let { it to ReferenceClip(it, path, text) }
+        }.toMap(),
     )
 
     companion object {
