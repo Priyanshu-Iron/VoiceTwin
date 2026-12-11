@@ -9,7 +9,11 @@ Safety is part of the design:
 - The second take must match the speaker of the first.
 - Every generated sample carries an inaudible **AudioSeal watermark**, and the app has a detector screen.
 
-The target phone is the Moto Edge 70 (Snapdragon 7 Gen 4, 8 GB). Development and testing so far use the Android emulator.
+The target phone is the Moto Edge 70 (Snapdragon 7 Gen 4, 8 GB). The app runs on it; the screenshots below are from that phone.
+
+| Home | My voices | Create voice | Speak | Models |
+|:---:|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/home.png" width="160" alt="Home screen"> | <img src="docs/screenshots/voices.png" width="160" alt="My voices"> | <img src="docs/screenshots/create.png" width="160" alt="Create voice, Hindi take"> | <img src="docs/screenshots/speak.png" width="160" alt="Speak screen with a saved clip"> | <img src="docs/screenshots/models.png" width="160" alt="Models screen"> |
 
 - **Design:** [docs/superpowers/specs/2026-12-10-voicetwin-design.md](docs/superpowers/specs/2026-12-10-voicetwin-design.md).
 - **Original brief:** [docs/original-brief.md](docs/original-brief.md).
