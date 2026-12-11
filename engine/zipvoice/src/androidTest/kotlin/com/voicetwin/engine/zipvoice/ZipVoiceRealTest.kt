@@ -47,6 +47,25 @@ class ZipVoiceRealTest {
         text = "भारत एक विशाल देश है जहाँ अनेक भाषाएँ बोली जाती हैं।",
     )
 
+    /** sherpa-onnx used to skip words its lexicon lacks: "Priyanshu is my papa" came out as "is my papa". */
+    @Test
+    fun en_saysWordsTheLexiconLacks() = runBlocking {
+        val engine = ZipVoiceEngine(ZipVoiceVariant.EN, paths)
+        assumeTrue("packs not pushed: ${engine.missing()}", engine.missing().isEmpty())
+        val ref16 = Wav.read(File(root, "test/en.wav")).samples
+        val refFile = File(tmp, "ref_en.wav").also { Wav.write(it, Resampler.resample(ref16, 16000, 24000), 24000) }
+        val ref = ReferenceClip(Lang.EN, refFile.absolutePath, File(root, "test/en.txt").readText().trim().lowercase())
+        suspend fun seconds(text: String) =
+            engine.synthesize(text, ref, SynthParams(4)).toList().sumOf { it.size } / 24000.0
+        val without = seconds("Is my papa.")
+        val with = seconds("Priyanshu is my papa.")
+        val hinglish = seconds("Accha, chalo khana kha lete hain.")
+        engine.unload()
+        Log.i("ZipVoiceRealTest", "unknown words: without=${"%.2f".format(without)}s with=${"%.2f".format(with)}s hinglish=${"%.2f".format(hinglish)}s")
+        assertTrue("name not spoken: $without s vs $with s", with >= without + 0.4)
+        assertTrue("Hinglish mostly skipped: $hinglish s", hinglish >= 1.5)
+    }
+
     private fun check(variant: ZipVoiceVariant, lang: Lang, clip: String, steps: Int, text: String) = runBlocking {
         val engine = ZipVoiceEngine(variant, paths)
         assumeTrue("packs not pushed: ${engine.missing()}", engine.missing().isEmpty())

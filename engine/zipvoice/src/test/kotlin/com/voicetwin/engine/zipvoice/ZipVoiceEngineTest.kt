@@ -51,7 +51,14 @@ class ZipVoiceEngineTest {
         val paths = PackPaths { pack, file ->
             if (!installed) null else File(dir, "$pack/$file").also {
                 it.parentFile!!.mkdirs()
-                if (!it.exists()) it.writeText(if (file == "tokens.txt") "र\t1\nा\t2\nम\t3\n.\t4\n \t5\n" else "x", Charsets.UTF_8)
+                if (!it.exists()) it.writeText(
+                    when {
+                        file == "tokens.txt" -> "र\t1\nा\t2\nम\t3\n.\t4\n \t5\n"
+                        file.endsWith("lexicon-en-us.txt") -> "one || w ʌ n\ntwo || t uː\nthree || θ ɹ iː\nhello || h ə l oʊ\nthere || ð ɛ ɹ\nis || ɪ z\n"
+                        else -> "x"
+                    },
+                    Charsets.UTF_8,
+                )
             }
         }
         return ZipVoiceEngine(
@@ -64,6 +71,21 @@ class ZipVoiceEngineTest {
 
     private val enRef = ReferenceClip(Lang.EN, "/ref_en.wav", "hello there")
     private val hiRef = ReferenceClip(Lang.HI, "/ref_hi.wav", "राम राम")
+
+    @Test
+    fun english_spellsOutWordsTheLexiconLacks_inTextAndPromptText_hindiUntouched() = runBlocking {
+        val en = mutableListOf<FakeBackend>()
+        engine(ZipVoiceVariant.EN, backends = en)
+            .synthesize("Priyanshu is one.", ReferenceClip(Lang.EN, "/ref_en.wav", "hello Priyanshu"), SynthParams(4)).toList()
+        val req = en.single().requests.single()
+        val chain = UnknownWords(emptySet()).rewrite("Priyanshu")
+        assertEquals("$chain is one.", req.text)
+        assertEquals("hello $chain", req.refText)
+
+        val hi = mutableListOf<FakeBackend>()
+        engine(ZipVoiceVariant.HI, backends = hi).synthesize("Priyanshu राम.", hiRef, SynthParams(8)).toList()
+        assertEquals("Priyanshu राम.", hi.single().requests.single().text)
+    }
 
     @Test
     fun guidance_englishFollowsTheVoiceHarder_dhvaaniKeepsTheDefault() {

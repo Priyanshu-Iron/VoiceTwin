@@ -16,7 +16,7 @@ class SherpaTtsBackend(variant: ZipVoiceVariant, files: Map<String, File>, numTh
         fun path(key: String) = files.getValue(key).absolutePath
         val zv = OfflineTtsZipVoiceModelConfig(
             tokens = path(variant.tokens), encoder = path(variant.encoder), decoder = path(variant.decoder),
-            vocoder = path(variant.vocoder), dataDir = "", lexicon = variant.lexicons.joinToString(",") { path(it) },
+            vocoder = path(variant.vocoder), dataDir = "", lexicon = (variant.lexicons.map { path(it) } + listOfNotNull(files[UNKNOWN_SOUNDS]?.absolutePath)).joinToString(","),
             featScale = 0.1f, tShift = 0.5f, targetRms = 0.1f, guidanceScale = variant.guidance,
         )
         val model = OfflineTtsModelConfig().apply {

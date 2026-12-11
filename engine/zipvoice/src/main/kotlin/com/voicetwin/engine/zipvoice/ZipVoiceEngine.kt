@@ -34,6 +34,8 @@ class ZipVoiceEngine(
     private val factory: TtsBackendFactory = TtsBackendFactory { v, f -> SherpaTtsBackend(v, f) },
     private val readRef: (String) -> Pair<FloatArray, Int> = { p -> Wav.read(File(p)).let { it.samples to it.sampleRate } },
     private val compute: CoroutineDispatcher = Dispatchers.Default,
+    /** Where English writes its [UnknownWords] lexicon: the app's cache dir on Android. */
+    private val scratch: File = File(System.getProperty("java.io.tmpdir") ?: "."),
 ) : VoiceCloneEngine {
     override val id: String = variant.engineId
     override val languages: Set<Lang> = setOf(variant.lang)
@@ -43,6 +45,7 @@ class ZipVoiceEngine(
     private val state = Any()
     private var backend: TtsBackend? = null
     private var tokenizer: DhVaaniTokenizer? = null
+    @Volatile private var words: UnknownWords? = null
     private var busy = false
     private var releaseAfter = false
 
@@ -75,7 +78,11 @@ class ZipVoiceEngine(
                         val p = promptTokens ?: tok.tokens(ref.text).also { promptTokens = it }
                         arrayOf(p, tok.tokens(sentence))
                     }
-                    b.generate(TtsRequest(sentence, refAudio, refSr, ref.text, params.numSteps, params.speed, tokens)) { job.isActive }
+                    // English: words the lexicon lacks (names, Hindi in Latin letters) would be skipped.
+                    val spell = words
+                    val say = spell?.rewrite(sentence) ?: sentence
+                    val refText = spell?.rewrite(ref.text) ?: ref.text
+                    b.generate(TtsRequest(say, refAudio, refSr, refText, params.numSteps, params.speed, tokens)) { job.isActive }
                 } finally {
                     synchronized(state) {
                         busy = false
@@ -104,7 +111,14 @@ class ZipVoiceEngine(
         synchronized(state) { backend?.let { return it } }
         val missing = missing()
         if (missing.isNotEmpty()) throw MissingModelException(missing)
-        val files = variant.files().associateWith { checkNotNull(resolve(it)) }
+        val files = variant.files().associateWith { checkNotNull(resolve(it)) }.toMutableMap()
+        if (variant == ZipVoiceVariant.EN) {
+            if (words == null) words = UnknownWords.load(variant.lexicons.map { files.getValue(it) })
+            files[UNKNOWN_SOUNDS] = File(scratch, "voicetwin-unknown-sounds.txt").apply {
+                parentFile?.mkdirs()
+                writeText(UnknownWords.lexicon(), Charsets.UTF_8)
+            }
+        }
         val b = factory.create(variant, files)
         if (variant == ZipVoiceVariant.HI) tokenizer = DhVaaniTokenizer.load(files.getValue(variant.tokens))
         synchronized(state) { backend = b }

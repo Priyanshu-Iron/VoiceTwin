@@ -6,6 +6,9 @@ private const val ZV_DIR = "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia"
 internal const val VOCOS_PACK = "vocos-24k"
 internal const val VOCOS_FILE = "vocos_24khz.onnx"
 
+/** Key of the pseudo-word lexicon [UnknownWords] writes for English; not part of any pack. */
+internal const val UNKNOWN_SOUNDS = "app/unknown-sounds.txt"
+
 /** The two ZipVoice-family models; file paths match `core/models/src/main/resources/manifest.json`. */
 enum class ZipVoiceVariant(val engineId: String, val lang: Lang, val packs: List<String>) {
     EN("zipvoice-en", Lang.EN, listOf("zipvoice-en", VOCOS_PACK)),

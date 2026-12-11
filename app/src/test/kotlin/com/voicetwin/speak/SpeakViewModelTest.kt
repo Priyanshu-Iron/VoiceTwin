@@ -524,9 +524,11 @@ class SpeakViewModelTest {
         vm.cancel(); advanceUntilIdle()
     }
 
-    private fun kotlinx.coroutines.test.TestScope.spokenClip(vm: SpeakViewModel, text: String = "आज मौसम अच्छा है।"): Clip {
+    private fun kotlinx.coroutines.test.TestScope.spokenClip(
+        vm: SpeakViewModel, text: String = "आज मौसम अच्छा है।", samples: Int = 4800,
+    ): Clip {
         vm.setText(text)
-        synth.output = Pcm(FloatArray(4800), 24000)
+        synth.output = Pcm(FloatArray(samples), 24000)
         vm.speak(); advanceUntilIdle()
         return vm.ui.value.clips.first()
     }
@@ -636,16 +638,23 @@ class SpeakViewModelTest {
     @Test
     fun keptClip_getsAVoiceMatch_inItsMainLanguage() = runTest(main) {
         val vm = vm(); advanceUntilIdle()
-        val c = spokenClip(vm, "नमस्ते। आप कैसे हैं? How are you?")
+        val c = spokenClip(vm, "नमस्ते। आप कैसे हैं? How are you?", samples = 3 * 24000)
         assertEquals(0.8f, c.match!!, 1e-6f)
         assertEquals(listOf(Lang.HI), scoredLangs)
+    }
+
+    @Test
+    fun clipUnderTwoSeconds_isNotScored() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        assertEquals(null, spokenClip(vm, "Hello.", samples = 24000 * 19 / 10).match)
+        assertEquals(emptyList<Lang>(), scoredLangs)
     }
 
     @Test
     fun unmeasurableMatch_leavesTheClipUnscored() = runTest(main) {
         score = null
         val vm = vm(); advanceUntilIdle()
-        assertEquals(null, spokenClip(vm, "Hello.").match)
+        assertEquals(null, spokenClip(vm, "Hello.", samples = 3 * 24000).match)
     }
 
     @Test
