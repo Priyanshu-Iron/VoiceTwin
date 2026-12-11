@@ -419,4 +419,13 @@ class SpeakViewModelTest {
         gate.emit(SpeakEvent.Done); advanceUntilIdle()
         assertEquals(1_800L, vm.ui.value.firstAudioMs)
     }
+
+    @Test
+    fun tooHot_stopsWithAClearMessage() = runTest(main) {
+        synth.events = { flow { emit(SpeakEvent.Sentence(0, 2)); throw TooHotException() } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("One. Two.")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(SpeakPhase.Failed(SpeakViewModel.TOO_HOT), vm.ui.value.phase)
+    }
 }

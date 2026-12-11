@@ -5,10 +5,11 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsZipVoiceModelConfig
+import com.voicetwin.nativelib.ComputeBudget
 import java.io.File
 
 /** sherpa-onnx `OfflineTts` with a ZipVoice model config (design §5). */
-class SherpaTtsBackend(variant: ZipVoiceVariant, files: Map<String, File>, numThreads: Int = 4) : TtsBackend {
+class SherpaTtsBackend(variant: ZipVoiceVariant, files: Map<String, File>, numThreads: Int = ComputeBudget.THREADS) : TtsBackend {
     private val tts: OfflineTts
 
     init {

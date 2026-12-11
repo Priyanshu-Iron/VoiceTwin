@@ -22,7 +22,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -44,8 +48,15 @@ class HomeActions(
 @Composable
 fun HomeScreen(a: HomeActions) {
     val still = reducedMotion()
-    val assemble = remember { Animatable(if (still) 1f else 0f) }
-    LaunchedEffect(Unit) { if (!still) assemble.animateTo(1f, tween(1400)) }
+    // Assemble once per launch: coming back to Home (or rotating) must not replay it mid-transition.
+    var played by rememberSaveable { mutableStateOf(still) }
+    val assemble = remember { Animatable(if (played) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!played) {
+            assemble.animateTo(1f, tween(1400))
+            played = true
+        }
+    }
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),

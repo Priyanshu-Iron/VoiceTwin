@@ -54,6 +54,12 @@ object EngineModule {
     @Provides
     fun voiceSource(repo: VoiceRepository): VoiceSource = VoiceSource { repo.voices }
 
+    @Provides @Singleton
+    fun thermalGuard(@dagger.hilt.android.qualifiers.ApplicationContext ctx: android.content.Context): ThermalGuard {
+        val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+        return ThermalGuard({ if (android.os.Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else ThermalGuard.NONE })
+    }
+
     @Provides
     fun speakClock(): SpeakClock = SpeakClock { android.os.SystemClock.elapsedRealtime() }
 }

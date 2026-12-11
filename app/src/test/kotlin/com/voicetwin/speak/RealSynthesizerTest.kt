@@ -23,7 +23,7 @@ class RealSynthesizerTest {
         val paths = PackPaths { p, f -> if (p in installed) File(tmp.root, "$p/$f") else null }
         val engines = LiveEngines(ZipVoiceEngine(ZipVoiceVariant.EN, paths), ZipVoiceEngine(ZipVoiceVariant.HI, paths), IndicF5Engine(paths))
         val host = EngineHost(engines.factories())
-        return RealSynthesizer(host, StreamPlayer(), engines, Watermarker { error("not used") }, paths)
+        return RealSynthesizer(host, StreamPlayer(), engines, Watermarker { error("not used") }, paths, ThermalGuard({ ThermalGuard.NONE }))
     }
 
     @Test

@@ -169,6 +169,8 @@ class SpeakViewModel @Inject constructor(
                 throw e
             } catch (e: MissingModelException) {
                 _ui.update { it.copy(phase = SpeakPhase.MissingModels(e.packIds)) }
+            } catch (e: TooHotException) {
+                _ui.update { it.copy(phase = SpeakPhase.Failed(TOO_HOT)) }
             } catch (e: Exception) {
                 _ui.update { it.copy(phase = SpeakPhase.Failed("Could not speak this text. Please try again.")) }
             } finally {
@@ -223,6 +225,7 @@ class SpeakViewModel @Inject constructor(
             else -> "DhVaani"
         }
 
+        const val TOO_HOT = "The phone is too hot, so VoiceTwin stopped speaking. Let it cool for a few minutes, then try again."
         const val MIN_SPEED = 0.7f
         const val MAX_SPEED = 1.3f
     }

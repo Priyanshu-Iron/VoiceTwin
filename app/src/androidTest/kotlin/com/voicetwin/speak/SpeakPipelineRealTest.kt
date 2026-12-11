@@ -41,7 +41,7 @@ class SpeakPipelineRealTest {
     private val paths = PackPaths { p, f -> File(root, "$p/$f").takeIf { it.canRead() } }
     private val engines = LiveEngines(ZipVoiceEngine(ZipVoiceVariant.EN, paths), ZipVoiceEngine(ZipVoiceVariant.HI, paths), IndicF5Engine(paths))
     private val host = EngineHost(engines.factories())
-    private val synth = RealSynthesizer(host, StreamPlayer(), engines, Watermarker { AudioSealPack.model(paths, OrtSessionFactory()) }, paths)
+    private val synth = RealSynthesizer(host, StreamPlayer(), engines, Watermarker { AudioSealPack.model(paths, OrtSessionFactory()) }, paths, ThermalGuard({ ThermalGuard.NONE }))
     private val tmp = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
 
     private fun ref(name: String, lang: Lang): ReferenceClip {

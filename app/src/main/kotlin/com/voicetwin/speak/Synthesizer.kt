@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transform
 
 sealed interface SpeakEvent {
     /** Sentence [index] (0-based) of [count] has started playing. */
@@ -72,6 +73,7 @@ class RealSynthesizer @Inject constructor(
     private val engines: LiveEngines,
     private val watermarker: Watermarker,
     private val paths: PackPaths,
+    private val thermal: ThermalGuard,
 ) : Synthesizer, SpeechRenderer {
     private val output = mutableListOf<FloatArray>()
     private var outputRate = 0
@@ -88,13 +90,22 @@ class RealSynthesizer @Inject constructor(
         Pcm(all, outputRate)
     }
 
-    /** The utterance's engine (EngineHost swaps them) and its watermarked sentence chunks. */
+    /**
+     * The utterance's engine (EngineHost swaps them) and its watermarked sentence chunks. The
+     * [thermal] check runs before the utterance and after each sentence is handed on, so a warm
+     * phone rests before the next sentence is generated and a hot one stops (design: controlled,
+     * not flat out).
+     */
     private suspend fun marked(voice: VoiceProfile, u: Utterance, params: SynthParams, highQuality: Boolean): Pair<Flow<FloatArray>, Int> {
         val ref = checkNotNull(voice.promptFor(u.lang)) { "voice has no ${u.lang.name} recording" }
+        thermal.beforeNextSentence()
         val engine = host.acquire(engines.forLang(u.lang, highQuality).id)
         val rate = engine.sampleRate
         return engine.synthesize(u.text, ref, params)
-            .map { chunk -> watermarker.apply(chunk, rate) }
+            .transform { chunk ->
+                emit(watermarker.apply(chunk, rate))
+                thermal.beforeNextSentence()
+            }
             .flowOn(Dispatchers.Default) to rate
     }
 

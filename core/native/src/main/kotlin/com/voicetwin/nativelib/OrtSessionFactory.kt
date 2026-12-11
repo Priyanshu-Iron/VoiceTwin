@@ -32,6 +32,9 @@ class OrtSessionFactory @Inject constructor() {
 
     private fun options(provider: String) = OrtSession.SessionOptions().apply {
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        // Without this ORT uses every core (8 on the Moto) for each session: hot and battery-hungry.
+        setIntraOpNumThreads(ComputeBudget.THREADS)
+        setInterOpNumThreads(1)
         when (provider) {
             "nnapi" -> addNnapi()
             "xnnpack" -> addXnnpack(emptyMap())
