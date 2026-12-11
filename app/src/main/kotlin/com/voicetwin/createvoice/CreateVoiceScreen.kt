@@ -94,13 +94,14 @@ private fun Lang.step() = if (this == Lang.HI) "Take 1 of 2 — Hindi" else "Tak
 @Composable
 fun CreateVoiceRoute(onBack: () -> Unit, onSaved: () -> Unit, onOpenModels: () -> Unit, vm: CreateVoiceViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val playing by vm.playing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var micDenied by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micDenied = !granted
         if (granted) vm.start()
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.cancelRecording() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (vm.state.value is CreateVoiceState.MissingModels) vm.recheckModels() }
     LaunchedEffect(state) { if (state is CreateVoiceState.Saved) onSaved() }
 
@@ -133,12 +134,12 @@ fun CreateVoiceRoute(onBack: () -> Unit, onSaved: () -> Unit, onOpenModels: () -
     Scaffold(
         topBar = { TopAppBar(title = { Text("Create voice", style = MaterialTheme.typography.titleLarge) }, navigationIcon = { BackButton(onBack) }) },
     ) { pad ->
-        CreateVoiceContent(state, micDenied, actions, Modifier.fillMaxSize().padding(pad))
+        CreateVoiceContent(state, micDenied, actions, Modifier.fillMaxSize().padding(pad), playing = playing)
     }
 }
 
 @Composable
-fun CreateVoiceContent(state: CreateVoiceState, micDenied: Boolean, actions: CreateVoiceActions, modifier: Modifier = Modifier) {
+fun CreateVoiceContent(state: CreateVoiceState, micDenied: Boolean, actions: CreateVoiceActions, modifier: Modifier = Modifier, playing: Boolean = false) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -223,7 +224,7 @@ fun CreateVoiceContent(state: CreateVoiceState, micDenied: Boolean, actions: Cre
                 )
                 BigButton("Use this take", actions::accept, Modifier.testTag("accept"), enabled = state.refText.isNotBlank())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(actions::play, Modifier.weight(1f).testTag("play")) { Text("Play") }
+                    OutlinedButton(actions::play, Modifier.weight(1f).testTag("play")) { Text(if (playing) "Stop" else "Play") }
                     OutlinedButton(actions::retry, Modifier.weight(1f).testTag("redo")) { Text("Record again") }
                 }
             }

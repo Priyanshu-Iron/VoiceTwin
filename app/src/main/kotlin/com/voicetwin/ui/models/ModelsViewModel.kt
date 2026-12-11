@@ -48,13 +48,23 @@ class ModelsViewModel @Inject constructor(private val repo: ModelRepository) : V
 
     /** [open] reads the zip the user picked; the pack id comes from its pack.json, not from [id]. */
     fun import(id: String, open: () -> InputStream) = whileBusy(id) {
-        _message.value = when (val r = repo.import(open)) {
-            is InstallResult.Ok -> "Imported ${title(r.dir.name)}"
-            is InstallResult.Failed -> "Import failed (${r.reason}): ${r.detail}"
-        }
+        _message.value = importMessage(id, repo.import(open), ::title)
     }
 
     private fun title(id: String) = repo.manifest.pack(id)?.title ?: id
+
+    companion object {
+        /**
+         * The notice after importing on row [rowId]. A zip of another pack still installs (it is
+         * valid), but the notice says so plainly: the row the user tapped is still not installed.
+         */
+        fun importMessage(rowId: String, r: InstallResult, title: (String) -> String): String = when (r) {
+            is InstallResult.Ok ->
+                if (r.dir.name == rowId) "Imported ${title(rowId)}"
+                else "That file was the ${title(r.dir.name)} pack, so that is what got installed. For ${title(rowId)}, import $rowId.zip."
+            is InstallResult.Failed -> "Import failed (${r.reason}): ${r.detail}"
+        }
+    }
 
     private fun whileBusy(id: String, block: suspend () -> Unit) {
         if (id in _busy.value) return

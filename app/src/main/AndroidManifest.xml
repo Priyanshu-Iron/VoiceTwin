@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Create Voice records the reference takes; audio never leaves the phone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Speaking and checking a take keep going in the background, with a notification that has Stop. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".VoiceTwinApp"
@@ -47,6 +51,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Foreground service while speaking (media playback) or checking a take (short service). -->
+        <service
+            android:name=".background.WorkService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback|shortService" />
 
         <!-- Share sheet access to generated clips only (see res/xml/shared_files.xml). -->
         <provider

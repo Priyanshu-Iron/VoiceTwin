@@ -2,6 +2,8 @@ package com.voicetwin.speak
 
 import androidx.lifecycle.SavedStateHandle
 import com.voicetwin.audio.Pcm
+import com.voicetwin.background.FakeKeepAlive
+import com.voicetwin.background.Work
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.engine.api.ReferenceClip
@@ -84,7 +86,8 @@ class SpeakViewModelTest {
     private val synth = FakeSynth()
     private val store = FakeStore()
     private var nowMs = 0L
-    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner(), store, SpeakClock { nowMs })
+    private val keepAlive = FakeKeepAlive()
+    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner(), store, SpeakClock { nowMs }, keepAlive)
 
     @Test
     fun speak_devanagari_usesHi_balanced8() = runTest(main) {
@@ -427,5 +430,56 @@ class SpeakViewModelTest {
         vm.setText("One. Two.")
         vm.speak(); advanceUntilIdle()
         assertEquals(SpeakPhase.Failed(SpeakViewModel.TOO_HOT), vm.ui.value.phase)
+    }
+
+    @Test
+    fun speaking_keepsTheAppAliveWithProgress_thenReleases() = runTest(main) {
+        val gate = MutableSharedFlow<Unit>()
+        synth.events = { flow { emit(SpeakEvent.Sentence(0, 2)); gate.first(); emit(SpeakEvent.Sentence(1, 2)); emit(SpeakEvent.Done) } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("One. Two.")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(FakeKeepAlive.Notice(Work.SPEAKING, "Speaking with Priya", "Sentence 1 of 2"), keepAlive.current)
+        assertEquals("Preparing the first sentence", keepAlive.held.first().text)
+        gate.emit(Unit); advanceUntilIdle()
+        assertEquals(SpeakPhase.Idle, vm.ui.value.phase)
+        assertEquals(null, keepAlive.current)
+    }
+
+    @Test
+    fun stopOnTheNotification_stopsSpeaking() = runTest(main) {
+        synth.events = { flow { awaitCancellation() } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        vm.speak(); advanceUntilIdle()
+        keepAlive.stop(); advanceUntilIdle()
+        assertEquals(SpeakPhase.Idle, vm.ui.value.phase)
+        assertEquals(null, keepAlive.current)
+    }
+
+    @Test
+    fun cancelAndFailure_releaseTheKeepAlive() = runTest(main) {
+        synth.events = { flow { awaitCancellation() } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        vm.speak(); advanceUntilIdle()
+        vm.cancel(); advanceUntilIdle()
+        assertEquals(null, keepAlive.current)
+        synth.events = { flow { throw IllegalStateException("boom") } }
+        vm.speak(); advanceUntilIdle()
+        assertTrue(vm.ui.value.phase is SpeakPhase.Failed)
+        assertEquals(null, keepAlive.current)
+    }
+
+    @Test
+    fun speakRightAfterStop_keepsTheNewNotice() = runTest(main) {
+        synth.events = { flow { awaitCancellation() } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        vm.speak(); advanceUntilIdle()
+        vm.cancel()
+        vm.speak(); advanceUntilIdle()
+        assertEquals(Work.SPEAKING, keepAlive.current?.work)
+        vm.cancel(); advanceUntilIdle()
     }
 }

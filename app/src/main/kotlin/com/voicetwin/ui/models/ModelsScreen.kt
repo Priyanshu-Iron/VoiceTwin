@@ -144,7 +144,7 @@ private fun PackRow(entry: PackEntry, state: PackState, actions: ModelsActions, 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val canFetch = state is PackState.NotInstalled || state is PackState.Failed || state is PackState.Corrupt
                 if (canFetch && entry.importOnly) {
-                    Button({ actions.import(entry.id) }, Modifier.testTag("import:${entry.id}"), enabled = !busy) { Text("Import…") }
+                    Button({ actions.import(entry.id) }, Modifier.testTag("import:${entry.id}"), enabled = !busy) { Text("Import ${entry.id}.zip…") }
                 }
                 if (canFetch && !entry.importOnly) {
                     Button({ actions.download(entry.id) }, Modifier.testTag("download:${entry.id}"), enabled = !busy) {

@@ -3,6 +3,8 @@ package com.voicetwin.speak
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.voicetwin.background.KeepAlive
+import com.voicetwin.background.Work
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.engine.api.SynthParams
@@ -79,6 +81,7 @@ class SpeakViewModel @Inject constructor(
     private val planner: TextPlanner,
     private val store: OutputStore,
     private val clock: SpeakClock,
+    private val keepAlive: KeepAlive,
 ) : ViewModel() {
     private val voiceId: String = checkNotNull(savedState["voiceId"])
     private val _ui = MutableStateFlow(SpeakUi())
@@ -90,6 +93,8 @@ class SpeakViewModel @Inject constructor(
     val shares: Flow<String> = shareChannel.receiveAsFlow()
 
     init {
+        // Stop on the speaking notification (the app may be in the background).
+        viewModelScope.launch { keepAlive.stopRequests.collect { if (job != null) cancel() } }
         viewModelScope.launch {
             voices.voices().collect { list ->
                 val v = list.firstOrNull { it.id == voiceId }
@@ -147,6 +152,9 @@ class SpeakViewModel @Inject constructor(
                 lines = lines, live = null, firstAudioMs = null,
             )
         }
+        val title = "Speaking with ${voice.name}"
+        // Speaking keeps going when the user switches apps; the notification has Stop.
+        keepAlive.hold(Work.SPEAKING, title, "Preparing the first sentence")
         job = viewModelScope.launch {
             try {
                 synth.speak(voice, plan, paramsFor, hq).collect { e ->
@@ -160,6 +168,7 @@ class SpeakViewModel @Inject constructor(
                                 LiveLevels(e.index, Levels.PER_SECOND, Levels.envelope(out.samples.copyOfRange(from, out.samples.size), out.sampleRate))
                             }
                             _ui.update { it.copy(phase = SpeakPhase.Speaking(e.index + 1, e.count), live = live, firstAudioMs = first) }
+                            keepAlive.hold(Work.SPEAKING, title, "Sentence ${e.index + 1} of ${e.count}")
                         }
                         SpeakEvent.Done -> _ui.update { it.copy(phase = SpeakPhase.Idle) }
                     }
@@ -174,6 +183,8 @@ class SpeakViewModel @Inject constructor(
             } catch (e: Exception) {
                 _ui.update { it.copy(phase = SpeakPhase.Failed("Could not speak this text. Please try again.")) }
             } finally {
+                // A Speak tapped right after Stop owns the notice now: only the current job ends it.
+                if (job == null || job === coroutineContext[Job]) keepAlive.release(Work.SPEAKING)
                 _ui.update { it.copy(canSave = synth.lastOutput() != null) }
             }
         }

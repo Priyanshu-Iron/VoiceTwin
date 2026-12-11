@@ -2,6 +2,8 @@ package com.voicetwin.createvoice
 
 import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.audio.RecorderEvent
+import com.voicetwin.background.FakeKeepAlive
+import com.voicetwin.background.Work
 import com.voicetwin.audio.TakeRecorder
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.ReferenceClip
@@ -81,12 +83,20 @@ class CreateVoiceViewModelTest {
             saved += name to takes
             return VoiceProfile("id-1", name, takes.associate { it.lang to ReferenceClip(it.lang, "x", it.refText) }, 0, true)
         }
-        override suspend fun play(samples: FloatArray, sampleRate: Int) = Unit
+        /** Takes playing now: a fake take plays until it is cancelled. */
+        var playing = 0
+        var plays = 0
+        override suspend fun play(samples: FloatArray, sampleRate: Int) {
+            plays++; playing++
+            try { awaitCancellation() } finally { playing-- }
+        }
         override fun release() { released = true }
     }
 
     private val asr = Asr()
     private val env = Env()
+    private val keepAlive = FakeKeepAlive()
+    private val heldDuringProcessing = mutableListOf<FakeKeepAlive.Notice?>()
     private val firstEmbeddings = mutableListOf<FloatArray?>()
 
     private fun TestScope.vm(recorder: TakeRecorder = Recorder { raw() }): CreateVoiceViewModel {
@@ -96,10 +106,11 @@ class CreateVoiceViewModelTest {
             val real = TakeProcessor(Provider { vad }, Provider { asr }, Provider { spk }, main)
             override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome {
                 firstEmbeddings += firstEmbedding
+                heldDuringProcessing += keepAlive.current
                 return real.process(raw48k, lang, consentSentence, firstEmbedding, prompts)
             }
         }
-        return CreateVoiceViewModel(recorder, processor, pool, env).also { advanceUntilIdle() }
+        return CreateVoiceViewModel(recorder, processor, pool, env, keepAlive).also { advanceUntilIdle() }
     }
 
     private fun readCorrectly(vm: CreateVoiceViewModel) {
@@ -171,7 +182,7 @@ class CreateVoiceViewModelTest {
             override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome =
                 throw MissingModelException(listOf("silero-vad"))
         }
-        val vm2 = CreateVoiceViewModel(Recorder { raw() }, throwing, pool, env).also { advanceUntilIdle() }
+        val vm2 = CreateVoiceViewModel(Recorder { raw() }, throwing, pool, env, keepAlive).also { advanceUntilIdle() }
         vm2.start(); advanceUntilIdle()
         assertEquals(CreateVoiceState.MissingModels(listOf("silero-vad")), vm2.state.value)
         vm.hashCode()
@@ -210,5 +221,59 @@ class CreateVoiceViewModelTest {
         val ready = vm.state.value as CreateVoiceState.Ready
         assertEquals(Lang.EN, ready.lang)
         assertTrue(ReadingPrompts.EN.containsAll(ready.prompts))
+    }
+
+    private fun TestScope.inReview(): CreateVoiceViewModel {
+        val vm = vm()
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        assertTrue(vm.state.value.toString(), vm.state.value is CreateVoiceState.Review)
+        return vm
+    }
+
+    @Test
+    fun playTake_playsUntilTappedAgain() = runTest(main) {
+        val vm = inReview()
+        vm.playTake(); advanceUntilIdle()
+        assertEquals(1, env.playing)
+        assertTrue(vm.playing.value)
+        vm.playTake(); advanceUntilIdle()
+        assertEquals(0, env.playing)
+        assertEquals(false, vm.playing.value)
+        assertEquals(1, env.plays)
+    }
+
+    @Test
+    fun recordAgain_stopsThePlayback() = runTest(main) {
+        val vm = inReview()
+        vm.playTake(); advanceUntilIdle()
+        vm.retry(); advanceUntilIdle()
+        assertTrue(vm.state.value is CreateVoiceState.Ready)
+        assertEquals(0, env.playing)
+        assertEquals(false, vm.playing.value)
+    }
+
+    @Test
+    fun useThisTake_stopsThePlayback_beforeTheNextSentencesShow() = runTest(main) {
+        val vm = inReview()
+        vm.playTake(); advanceUntilIdle()
+        vm.accept(); advanceUntilIdle()
+        assertEquals(Lang.EN, (vm.state.value as CreateVoiceState.Ready).lang)
+        assertEquals(0, env.playing)
+    }
+
+    @Test
+    fun background_stopsThePlayback() = runTest(main) {
+        val vm = inReview()
+        vm.playTake(); advanceUntilIdle()
+        vm.onBackground(); advanceUntilIdle()
+        assertEquals(0, env.playing)
+        assertTrue(vm.state.value is CreateVoiceState.Review)
+    }
+
+    @Test
+    fun checkingATake_keepsTheAppAlive_thenReleases() = runTest(main) {
+        inReview()
+        assertEquals(listOf(FakeKeepAlive.Notice(Work.CHECKING_TAKE, "Checking your Hindi take", null)), heldDuringProcessing)
+        assertEquals(null, keepAlive.current)
     }
 }

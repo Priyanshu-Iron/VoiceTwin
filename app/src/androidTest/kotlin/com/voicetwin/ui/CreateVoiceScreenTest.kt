@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -105,5 +106,16 @@ class CreateVoiceScreenTest {
         prompts.forEach { rule.onNodeWithText(it).assertExists() }
         state = CreateVoiceState.Recording(Lang.HI, sentence, -20f, 2000, prompts)
         prompts.forEach { rule.onNodeWithText(it).assertExists() }
+    }
+
+    @Test
+    fun review_playButtonReadsStopWhilePlaying() {
+        var playing by mutableStateOf(false)
+        val rec = Rec()
+        rule.setContent { VoiceTwinTheme { CreateVoiceContent(CreateVoiceState.Review(Lang.HI, "text", "asr text", 0.05f, null), false, rec, playing = playing) } }
+        rule.onNodeWithTag("play").assertTextEquals("Play").performClick()
+        assertEquals(listOf("play"), rec.calls)
+        playing = true
+        rule.onNodeWithTag("play").assertTextEquals("Stop")
     }
 }

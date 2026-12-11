@@ -43,12 +43,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import java.util.Locale
 import androidx.compose.ui.Modifier
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 interface SpeakActions {
@@ -68,8 +72,22 @@ interface SpeakActions {
 @Composable
 fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.cancel() }
+    // No stop on ON_STOP: speaking carries on in the background (WorkService) until done or Stop.
     val context = LocalContext.current
+    // Ask once for notifications (Android 13+) so the Speaking notice and its Stop button show; speak either way.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.speak() }
+    val speakAsking = {
+        val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !prefs.getBoolean("askedNotifications", false)
+        ) {
+            prefs.edit().putBoolean("askedNotifications", true).apply()
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            vm.speak()
+        }
+    }
     LaunchedEffect(vm) {
         vm.shares.collect { uri ->
             val send = Intent(Intent.ACTION_SEND).apply {
@@ -85,7 +103,7 @@ fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel 
             override fun setText(t: String) = vm.setText(t)
             override fun setPreset(p: StepsPreset) = vm.setPreset(p)
             override fun setSpeed(s: Float) = vm.setSpeed(s)
-            override fun speak() = vm.speak()
+            override fun speak() = speakAsking()
             override fun cancel() = vm.cancel()
             override fun openModels() = onOpenModels()
             override fun dismiss() = vm.dismiss()

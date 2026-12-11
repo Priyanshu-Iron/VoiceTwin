@@ -6,12 +6,15 @@ import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.audio.RecorderEvent
 import com.voicetwin.audio.RecorderException
 import com.voicetwin.audio.TakeRecorder
+import com.voicetwin.background.KeepAlive
+import com.voicetwin.background.Work
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.safety.ConsentPool
 import com.voicetwin.voices.NewTake
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,9 +43,15 @@ class CreateVoiceViewModel @Inject constructor(
     private val processor: TakeProcessing,
     private val pool: ConsentPool,
     private val env: CreateVoiceEnv,
+    private val keepAlive: KeepAlive,
 ) : ViewModel() {
     private val _state = MutableStateFlow<CreateVoiceState>(CreateVoiceState.Checking)
     val state: StateFlow<CreateVoiceState> = _state.asStateFlow()
+    private val _playing = MutableStateFlow(false)
+
+    /** True while the take under review is playing (the Play button reads Stop). */
+    val playing: StateFlow<Boolean> = _playing.asStateFlow()
+    private var playJob: Job? = null
 
     private val used = mutableSetOf<String>()
     private val accepted = mutableMapOf<Lang, NewTake>()
@@ -63,6 +72,7 @@ class CreateVoiceViewModel @Inject constructor(
 
     fun start() {
         val s = _state.value as? CreateVoiceState.Ready ?: return
+        stopPlayback()
         stopFlag = MutableStateFlow(false)
         _state.value = CreateVoiceState.Recording(s.lang, s.sentence, -90f, 0, s.prompts)
         recordJob = viewModelScope.launch {
@@ -81,7 +91,13 @@ class CreateVoiceViewModel @Inject constructor(
 
     fun stop() { stopFlag.value = true }
 
-    /** Called when the screen goes to the background: the take is discarded. */
+    /** The screen went to the background: a take being recorded is discarded and playback stops. */
+    fun onBackground() {
+        cancelRecording()
+        stopPlayback()
+    }
+
+    /** A take being recorded is discarded (the consent take is read on screen, never in the background). */
     fun cancelRecording() {
         val s = _state.value as? CreateVoiceState.Recording ?: return
         recordJob?.cancel()
@@ -90,6 +106,7 @@ class CreateVoiceViewModel @Inject constructor(
     }
 
     fun retry() {
+        stopPlayback()
         when (val s = _state.value) {
             is CreateVoiceState.Rejected -> _state.value = ready(s.lang)
             is CreateVoiceState.Review -> { pending = null; _state.value = ready(s.lang) }
@@ -104,15 +121,38 @@ class CreateVoiceViewModel @Inject constructor(
         _state.value = s.copy(refText = text)
     }
 
+    /** Plays the take under review; tapping again while it plays stops it. */
     fun playTake() {
+        if (playJob?.isActive == true) {
+            stopPlayback()
+            return
+        }
         val take = pending?.first ?: return
-        viewModelScope.launch { runCatching { env.play(take.ref24k, 24000) } }
+        _playing.value = true
+        playJob = viewModelScope.launch {
+            try {
+                env.play(take.ref24k, 24000)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A playback error only ends the playback; the take itself is fine.
+            } finally {
+                _playing.value = false
+            }
+        }
+    }
+
+    fun stopPlayback() {
+        playJob?.cancel()
+        playJob = null
+        _playing.value = false
     }
 
     fun accept() {
         val s = _state.value as? CreateVoiceState.Review ?: return
         val (take, emb) = pending ?: return
         if (s.refText.isBlank()) return
+        stopPlayback()
         accepted[s.lang] = take.withRefText(s.refText.trim())
         if (s.lang == Lang.HI) firstEmbedding = emb
         pending = null
@@ -145,14 +185,20 @@ class CreateVoiceViewModel @Inject constructor(
 
     private suspend fun process(lang: Lang, sentence: String, raw: FloatArray, prompts: List<String>) {
         _state.value = CreateVoiceState.Processing(lang)
+        // Checking a take keeps going if the user switches apps meanwhile.
+        keepAlive.hold(Work.CHECKING_TAKE, "Checking your ${if (lang == Lang.HI) "Hindi" else "English"} take")
         val outcome = try {
             processor.process(raw, lang, sentence, if (lang == Lang.HI) null else firstEmbedding, prompts)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: MissingModelException) {
             _state.value = CreateVoiceState.MissingModels(e.packIds)
             return
         } catch (e: Exception) {
             _state.value = CreateVoiceState.Failed("Processing failed: ${e.message}")
             return
+        } finally {
+            keepAlive.release(Work.CHECKING_TAKE)
         }
         _state.value = when (outcome) {
             is TakeOutcome.Rejected -> CreateVoiceState.Rejected(lang, sentence, outcome.reasons, outcome.transcript)
