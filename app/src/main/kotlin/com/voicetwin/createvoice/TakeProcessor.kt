@@ -34,6 +34,9 @@ fun interface TakeProcessing {
 
     /** What is said in [range] of a take's [ref24k] (when the user picks another prompt cut); null if unknown. */
     suspend fun transcribePrompt(ref24k: FloatArray, range: IntRange, lang: Lang): String? = null
+
+    /** Speaker embedding of 24 kHz speech, comparable with [TakeOutcome.Accepted.embedding]; null if unavailable. */
+    suspend fun embed24k(x24k: FloatArray): FloatArray? = null
 }
 
 /**
@@ -93,6 +96,10 @@ class TakeProcessor(
                 options,
             )
         }
+
+    override suspend fun embed24k(x24k: FloatArray): FloatArray = withContext(compute) {
+        embedder.get().embed(Resampler.resample(x24k, 24000, 16000))
+    }
 
     override suspend fun transcribePrompt(ref24k: FloatArray, range: IntRange, lang: Lang): String = withContext(compute) {
         val slice = ref24k.copyOfRange(range.first.coerceAtLeast(0), (range.last + 1).coerceAtMost(ref24k.size))

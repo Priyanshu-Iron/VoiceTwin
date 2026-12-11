@@ -29,4 +29,7 @@ object CreateVoiceModule {
 
     @Provides
     fun env(e: RealCreateVoiceEnv): CreateVoiceEnv = e
+
+    @Provides
+    fun promptTrial(t: EnginePromptTrial): PromptTrial = t
 }

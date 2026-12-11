@@ -108,6 +108,25 @@ class CreateVoiceViewModelTest {
     private val heldDuringProcessing = mutableListOf<FakeKeepAlive.Notice?>()
     private val firstEmbeddings = mutableListOf<FloatArray?>()
 
+    /** Test-sentence runner: [speech] is what each trial returns (null: engine missing), numbered by call. */
+    private class Trial : PromptTrial {
+        var calls = 0
+        var hang = false
+        var released = 0
+        var speech: (Int) -> FloatArray? = { null }
+        val texts = mutableListOf<String>()
+        override suspend fun speak(lang: Lang, prompt24k: FloatArray, promptText: String): FloatArray? {
+            texts += promptText
+            if (hang) awaitCancellation()
+            return speech(++calls)
+        }
+        override fun release() { released++ }
+    }
+    private val trial = Trial()
+
+    /** Embedding of trial speech: the speech's first sample picks it ([1, 0] is the whole take's). */
+    private var speechEmbedding: (Float) -> FloatArray = { floatArrayOf(0f, 1f) }
+
     private fun TestScope.vm(recorder: TakeRecorder = Recorder { raw() }, saved: SavedStateHandle = SavedStateHandle()): CreateVoiceViewModel {
         val vad = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = vadSegs }
         val spk = object : SpeakerEmbedder { override suspend fun embed(samples16k: FloatArray) = floatArrayOf(1f, 0f) }
@@ -119,8 +138,9 @@ class CreateVoiceViewModelTest {
                 return real.process(raw48k, lang, consentSentence, firstEmbedding, prompts)
             }
             override suspend fun transcribePrompt(ref24k: FloatArray, range: IntRange, lang: Lang) = real.transcribePrompt(ref24k, range, lang)
+            override suspend fun embed24k(x24k: FloatArray) = speechEmbedding(x24k[0])
         }
-        return CreateVoiceViewModel(saved, recorder, processor, pool, env, keepAlive).also { advanceUntilIdle() }
+        return CreateVoiceViewModel(saved, recorder, processor, pool, env, keepAlive, trial).also { advanceUntilIdle() }
     }
 
     private fun readCorrectly(vm: CreateVoiceViewModel) {
@@ -192,7 +212,7 @@ class CreateVoiceViewModelTest {
             override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome =
                 throw MissingModelException(listOf("silero-vad"))
         }
-        val vm2 = CreateVoiceViewModel(SavedStateHandle(), Recorder { raw() }, throwing, pool, env, keepAlive).also { advanceUntilIdle() }
+        val vm2 = CreateVoiceViewModel(SavedStateHandle(), Recorder { raw() }, throwing, pool, env, keepAlive, trial).also { advanceUntilIdle() }
         vm2.start(); advanceUntilIdle()
         assertEquals(CreateVoiceState.MissingModels(listOf("silero-vad")), vm2.state.value)
         vm.hashCode()
@@ -370,5 +390,78 @@ class CreateVoiceViewModelTest {
         assertEquals(1, env.playing)
         vm.playTake(); advanceUntilIdle()
         assertEquals(null, vm.playing.value)
+    }
+
+    @Test
+    fun review_testsEachPart_andKeepsTheOneThatSoundsMostLikeTheTake() = runTest(main) {
+        longTake()
+        trial.speech = { n -> FloatArray(2400) { n.toFloat() } }
+        speechEmbedding = { v -> if (v == 2f) floatArrayOf(1f, 0f) else floatArrayOf(0.6f, 0.8f) } // part 2 is closest
+        val vm = vm(Recorder { longRaw() })
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        val r = vm.state.value as CreateVoiceState.Review
+        assertTrue("cuts ${r.cuts}", r.cuts.size >= 2)
+        assertEquals(r.cuts.size, trial.calls)
+        assertEquals(null, r.testing)
+        assertEquals(1, r.cut)
+        assertEquals(1f, r.scores[1]!!, 1e-6f)
+        assertEquals(0.6f, r.scores[0]!!, 1e-6f)
+        assertEquals(null, keepAlive.current)
+        assertTrue(trial.released >= 1)
+        assertTrue(trial.texts.all { it.isNotBlank() })
+
+        val asrCalls = asr.calls
+        vm.chooseCut(0) // its words are already known: no new transcription, no wait
+        assertEquals(false, (vm.state.value as CreateVoiceState.Review).cutBusy)
+        assertEquals(asrCalls, asr.calls)
+        vm.chooseCut(1)
+
+        vm.accept(); advanceUntilIdle()
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        vm.accept(); advanceUntilIdle()
+        vm.setName("Priya"); vm.save(); advanceUntilIdle()
+        assertEquals(r.cuts[1], env.saved.single().second.first { it.lang == Lang.HI }.promptRange24k)
+    }
+
+    @Test
+    fun useThisTake_waitsForTheTest_skipKeepsTheCurrentPart() = runTest(main) {
+        longTake()
+        trial.hang = true
+        val vm = vm(Recorder { longRaw() })
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        assertEquals(0, (vm.state.value as CreateVoiceState.Review).testing)
+        assertEquals(Work.CHECKING_TAKE, keepAlive.current?.work)
+        vm.accept(); advanceUntilIdle()
+        assertTrue(vm.state.value is CreateVoiceState.Review)
+        vm.skipTest(); advanceUntilIdle()
+        val r = vm.state.value as CreateVoiceState.Review
+        assertEquals(null, r.testing)
+        assertEquals(0, r.cut)
+        assertEquals(null, keepAlive.current)
+        vm.accept(); advanceUntilIdle()
+        assertEquals(Lang.EN, (vm.state.value as CreateVoiceState.Ready).lang)
+    }
+
+    @Test
+    fun choosingAPartDuringTheTest_stopsTheTest() = runTest(main) {
+        longTake()
+        trial.hang = true
+        val vm = vm(Recorder { longRaw() })
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        vm.chooseCut(1); advanceUntilIdle()
+        val r = vm.state.value as CreateVoiceState.Review
+        assertEquals(null, r.testing)
+        assertEquals(1, r.cut)
+    }
+
+    @Test
+    fun withoutTheLiveEngine_part1IsUsed_withANote() = runTest(main) {
+        longTake()
+        val vm = vm(Recorder { longRaw() }) // the fake trial says the engine is missing
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        val r = vm.state.value as CreateVoiceState.Review
+        assertEquals(0, r.cut)
+        assertEquals(null, r.testing)
+        assertEquals("Install the DhVaani model to compare the parts. Part 1 is used.", r.testNote)
     }
 }

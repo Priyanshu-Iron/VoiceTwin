@@ -1,5 +1,6 @@
 package com.voicetwin.createvoice
 
+import kotlin.math.roundToInt
 import com.voicetwin.ui.theme.BackButton
 import android.Manifest
 import android.content.Intent
@@ -77,6 +78,7 @@ interface CreateVoiceActions {
     fun play()
     fun playCut(index: Int) {}
     fun chooseCut(index: Int) {}
+    fun skipTest() {}
     fun accept()
     fun setName(name: String)
     fun save()
@@ -128,6 +130,7 @@ fun CreateVoiceRoute(onBack: () -> Unit, onSaved: () -> Unit, onOpenModels: () -
             override fun play() = vm.playTake()
             override fun playCut(index: Int) = vm.playCut(index)
             override fun chooseCut(index: Int) = vm.chooseCut(index)
+            override fun skipTest() = vm.skipTest()
             override fun accept() = vm.accept()
             override fun setName(name: String) = vm.setName(name)
             override fun save() = vm.save()
@@ -241,7 +244,7 @@ fun CreateVoiceContent(
                     modifier = Modifier.fillMaxWidth().testTag("refText"),
                 )
                 if (state.cuts.size > 1) PromptCuts(state, playing, actions)
-                BigButton("Use this take", actions::accept, Modifier.testTag("accept"), enabled = state.refText.isNotBlank() && !state.cutBusy)
+                BigButton("Use this take", actions::accept, Modifier.testTag("accept"), enabled = state.refText.isNotBlank() && !state.cutBusy && state.testing == null)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(actions::play, Modifier.weight(1f).testTag("play")) {
                         Text(if (playing == CreateVoiceViewModel.WHOLE_TAKE) "Stop" else "Play")
@@ -329,15 +332,32 @@ private fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Mo
     }
 }
 
-/** The 3–6 s parts of the take the voice can copy: listen to each and pick the cleanest. */
+/**
+ * The 3–6 s parts of the take the voice can copy. The app speaks a test sentence from each and
+ * picks the one that sounds most like the whole take; the user can still listen and pick another.
+ */
 @Composable
 private fun PromptCuts(state: CreateVoiceState.Review, playing: Int?, actions: CreateVoiceActions) {
+    val best = state.scores.indices.filter { state.scores[it] != null }.maxByOrNull { state.scores[it]!! }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Twin.Deck).padding(vertical = 8.dp).testTag("cuts"),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             Text("The part your voice copies", style = MaterialTheme.typography.titleSmall)
-            Text("Pick the clearest part, without a cough or a rushed word.", style = MaterialTheme.typography.bodySmall, color = Twin.Mist)
+            Text(
+                when {
+                    state.testing != null -> "Testing part ${state.testing + 1} of ${state.cuts.size}: speaking a test sentence from each part to find the one that sounds most like you."
+                    state.testNote != null -> state.testNote
+                    best != null -> "Picked the part that sounds most like you. Listen, and choose another if it has a cough or a rushed word."
+                    else -> "Pick the clearest part, without a cough or a rushed word."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Twin.Mist,
+                modifier = Modifier.testTag("cutsNote"),
+            )
+            if (state.testing != null) {
+                TextButton(actions::skipTest, Modifier.testTag("skipTest")) { Text("Skip the test") }
+            }
         }
         state.cuts.forEachIndexed { i, r ->
             Row(
@@ -346,12 +366,18 @@ private fun PromptCuts(state: CreateVoiceState.Review, playing: Int?, actions: C
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = state.cut == i, onClick = null)
-                Text(
-                    "Part ${i + 1}, ${secs(r.first)} to ${secs(r.last + 1)} s",
-                    Modifier.weight(1f).padding(start = 8.dp),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                if (state.cut == i && state.cutBusy) {
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text("Part ${i + 1}, ${secs(r.first)} to ${secs(r.last + 1)} s", style = MaterialTheme.typography.bodyLarge)
+                    state.scores.getOrNull(i)?.let { m ->
+                        Text(
+                            "Voice match ${(m * 100).roundToInt().coerceIn(0, 100)}%" + if (i == best && state.scores.count { it != null } > 1) ", best" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (i == best) Twin.Lagoon else Twin.Mist,
+                            modifier = Modifier.testTag("cutScore:$i"),
+                        )
+                    }
+                }
+                if ((state.cut == i && state.cutBusy) || state.testing == i) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
                 TextButton({ actions.playCut(i) }, Modifier.testTag("playCut:$i")) { Text(if (playing == i) "Stop" else "Play") }

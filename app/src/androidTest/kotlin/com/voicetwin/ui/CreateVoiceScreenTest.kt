@@ -39,6 +39,7 @@ class CreateVoiceScreenTest {
         override fun play() { calls += "play" }
         override fun playCut(index: Int) { calls += "playCut:$index" }
         override fun chooseCut(index: Int) { calls += "cut:$index" }
+        override fun skipTest() { calls += "skipTest" }
         override fun accept() { calls += "accept" }
         override fun setName(name: String) { calls += "name" }
         override fun save() { calls += "save" }
@@ -145,5 +146,28 @@ class CreateVoiceScreenTest {
         show(CreateVoiceState.Review(Lang.HI, "text", "asr", 0.05f, null, cuts = listOf(0..119999)))
         rule.onNodeWithTag("cuts").assertDoesNotExist()
     }
-}
 
+    @Test
+    fun review_whileThePartsAreTested_showsProgress_waits_andCanSkip() {
+        val rec = Rec()
+        var state by mutableStateOf<CreateVoiceState>(
+            CreateVoiceState.Review(
+                Lang.HI, "text", "asr", 0.05f, null, cuts = listOf(0..119999, 120000..239999, 240000..359999),
+                scores = listOf(0.61f, null, null), testing = 1,
+            ),
+        )
+        rule.setContent { VoiceTwinTheme { CreateVoiceContent(state, false, rec) } }
+        rule.onNodeWithTag("cuts").performScrollTo()
+        rule.onNodeWithTag("cutsNote").assertTextEquals("Testing part 2 of 3: speaking a test sentence from each part to find the one that sounds most like you.")
+        rule.onNodeWithTag("cutScore:0", useUnmergedTree = true).assertTextEquals("Voice match 61%")
+        rule.onNodeWithTag("accept").assertIsNotEnabled()
+        rule.onNodeWithTag("skipTest").performClick()
+        assertEquals(listOf("skipTest"), rec.calls)
+
+        state = (state as CreateVoiceState.Review).copy(scores = listOf(0.61f, 0.77f, 0.70f), testing = null, cut = 1)
+        rule.onNodeWithTag("cutScore:1", useUnmergedTree = true).assertTextEquals("Voice match 77%, best")
+        rule.onNodeWithTag("cutScore:2", useUnmergedTree = true).assertTextEquals("Voice match 70%")
+        rule.onNodeWithTag("skipTest").assertDoesNotExist()
+        rule.onNodeWithTag("accept").assertIsEnabled()
+    }
+}
