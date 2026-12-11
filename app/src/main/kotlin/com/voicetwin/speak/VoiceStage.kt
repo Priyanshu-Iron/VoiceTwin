@@ -2,6 +2,9 @@ package com.voicetwin.speak
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.text.lerp
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -127,18 +130,24 @@ fun SpokenLines(lines: List<SpokenLine>, playing: Int, modifier: Modifier = Modi
             val requester = remember { BringIntoViewRequester() }
             if (now) LaunchedEffect(i) { requester.bringIntoView() }
             Row(Modifier.height(IntrinsicSize.Min).bringIntoViewRequester(requester)) {
+                val bar by animateFloatAsState(if (now) 1f else if (i < playing) 0.45f else 0.2f, tween(360), label = "bar")
                 Box(
                     Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp))
-                        .background(Twin.of(line.lang).copy(alpha = if (now) 1f else if (i < playing) 0.45f else 0.2f)),
+                        .background(Twin.of(line.lang).copy(alpha = bar)),
                 )
-                Text(
-                    line.text,
-                    style = if (now) SpokenNow else MaterialTheme.typography.bodyLarge,
-                    color = when {
+                val grow by animateFloatAsState(if (now) 1f else 0f, tween(360), label = "grow")
+                val tint by animateColorAsState(
+                    when {
                         now -> Twin.Paper
                         i < playing -> Twin.Mist
                         else -> Twin.Mist.copy(alpha = 0.55f)
                     },
+                    tween(360), label = "tint",
+                )
+                Text(
+                    line.text,
+                    style = lerp(MaterialTheme.typography.bodyLarge, SpokenNow, grow),
+                    color = tint,
                     modifier = Modifier.padding(start = 14.dp),
                 )
             }

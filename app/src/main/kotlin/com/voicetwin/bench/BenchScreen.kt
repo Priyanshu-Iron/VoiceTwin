@@ -1,5 +1,6 @@
 package com.voicetwin.bench
 
+import com.voicetwin.ui.theme.BackButton
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +77,7 @@ fun BenchRoute(onBack: () -> Unit, onCreateVoice: () -> Unit, vm: BenchViewModel
         topBar = {
             TopAppBar(
                 title = { Text("Benchmarks") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+                navigationIcon = { BackButton(onBack) },
             )
         },
     ) { pad -> BenchContent(ui, actions, Modifier.fillMaxSize().padding(pad)) }

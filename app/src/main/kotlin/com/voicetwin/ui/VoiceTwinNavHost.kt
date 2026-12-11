@@ -1,5 +1,11 @@
 package com.voicetwin.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -29,7 +35,16 @@ object Routes {
 @Composable
 fun VoiceTwinNavHost() {
     val nav = rememberNavController()
-    NavHost(navController = nav, startDestination = Routes.ONBOARDING) {
+    // Forward: the new screen slides in a little from the right while fading; back reverses it.
+    val ease = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    NavHost(
+        navController = nav,
+        startDestination = Routes.ONBOARDING,
+        enterTransition = { fadeIn(tween(320, easing = ease)) + slideInHorizontally(tween(380, easing = ease)) { it / 8 } },
+        exitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(380, easing = ease)) { -it / 12 } },
+        popEnterTransition = { fadeIn(tween(320, easing = ease)) + slideInHorizontally(tween(380, easing = ease)) { -it / 12 } },
+        popExitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(380, easing = ease)) { it / 8 } },
+    ) {
         composable(Routes.ONBOARDING) {
             HomeScreen(
                 HomeActions(

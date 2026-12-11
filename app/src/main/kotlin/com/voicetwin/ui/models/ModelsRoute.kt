@@ -1,5 +1,6 @@
 package com.voicetwin.ui.models
 
+import com.voicetwin.ui.theme.BackButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,7 +66,7 @@ fun ModelsRoute(onBack: () -> Unit, onLicenses: () -> Unit, vm: ModelsViewModel 
         topBar = {
             TopAppBar(
                 title = { Text("Models") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+                navigationIcon = { BackButton(onBack) },
                 actions = { TextButton(onClick = onLicenses) { Text("Licenses") } },
             )
         },

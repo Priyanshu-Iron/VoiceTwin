@@ -130,3 +130,35 @@ fun VoiceOrb(
         }
     }
 }
+
+/**
+ * [VoiceOrb] turning on its own frame clock while [spinning] (still when animations are off),
+ * swelling with [level] (0..1, e.g. the microphone level while recording).
+ */
+@Composable
+fun LiveOrb(
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    level: Float = 0f,
+    spinning: Boolean = true,
+    progress: Float? = null,
+) {
+    val still = reducedMotion()
+    val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(spinning, still) {
+        if (!spinning || still) return@LaunchedEffect
+        val t0 = androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it } - (clock.floatValue * 1e9f).toLong()
+        while (true) {
+            val t = androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it }
+            clock.floatValue = (t - t0) / 1e9f
+        }
+    }
+    val shown = androidx.compose.animation.core.animateFloatAsState(if (still) 0f else level, label = "level")
+    VoiceOrb(
+        modifier,
+        color = { color },
+        spin = { 0.6f + clock.floatValue * 0.4f },
+        level = { shown.value },
+        progress = { progress },
+    )
+}

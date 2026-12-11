@@ -1,5 +1,6 @@
 package com.voicetwin.ui.licenses
 
+import com.voicetwin.ui.theme.BackButton
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -53,7 +54,7 @@ fun LicensesRoute(onBack: () -> Unit, vm: LicensesViewModel = hiltViewModel()) {
         topBar = {
             TopAppBar(
                 title = { Text("Licenses") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+                navigationIcon = { BackButton(onBack) },
             )
         },
     ) { pad ->

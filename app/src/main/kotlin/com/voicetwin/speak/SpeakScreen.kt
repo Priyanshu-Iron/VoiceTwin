@@ -1,5 +1,6 @@
 package com.voicetwin.speak
 
+import com.voicetwin.ui.theme.BackButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,7 +98,7 @@ fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel 
         topBar = {
             TopAppBar(
                 title = {},
-                navigationIcon = { TextButton(onClick = { vm.cancel(); onBack() }) { Text("Back") } },
+                navigationIcon = { BackButton({ vm.cancel(); onBack() }) },
             )
         },
     ) { pad -> SpeakContent(ui, actions, Modifier.fillMaxSize().padding(pad)) }
@@ -99,7 +107,7 @@ fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel 
 @Composable
 fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).animateContentSize(tween(260)),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         when (val p = ui.phase) {
@@ -119,8 +127,15 @@ fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
                     }
                 }
                 VoiceStage(p, ui.lines, ui.live)
-                if (speaking != null) {
-                    SpokenLines(ui.lines, playing = speaking.sentence - 1)
+                AnimatedContent(
+                    targetState = speaking != null,
+                    transitionSpec = { (fadeIn(tween(260, delayMillis = 80)) + slideInVertically(tween(320)) { it / 10 }) togetherWith fadeOut(tween(120)) },
+                    label = "speakMode",
+                ) { speakingMode ->
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (speakingMode) {
+                    val sp = ui.phase as? SpeakPhase.Speaking
+                    SpokenLines(ui.lines, playing = sp?.let { it.sentence - 1 } ?: ui.lines.size)
                     OutlinedButton(onClick = a::cancel, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("cancel")) { Text("Stop") }
                 } else {
                     OutlinedTextField(
@@ -161,6 +176,8 @@ fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
                         }
                     }
                     Controls(ui, a)
+                }
+                }
                 }
                 Text(
                     "Generated speech is AI-made and carries an inaudible VoiceTwin watermark. Only use voices you have consent for.",

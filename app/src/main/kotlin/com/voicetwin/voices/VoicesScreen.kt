@@ -1,6 +1,15 @@
 package com.voicetwin.voices
 
+import com.voicetwin.ui.theme.BackButton
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import com.voicetwin.ui.orb.VoiceOrb
+import com.voicetwin.ui.theme.Twin
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,7 +85,7 @@ fun VoicesRoute(onBack: () -> Unit, onCreate: () -> Unit, onSpeak: (String) -> U
             context.startActivity(Intent(Settings.ACTION_SETTINGS))
         }
     }
-    Scaffold(topBar = { TopAppBar(title = { Text("My voices") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(title = { Text("My voices") }, navigationIcon = { BackButton(onBack) }) }) { pad ->
         VoicesContent(voices, onCreate, vm::delete, Modifier.fillMaxSize().padding(pad), onSpeak, ttsActive, vm::useForSystemTts, openTtsSettings)
     }
 }
@@ -93,34 +102,54 @@ fun VoicesContent(
     onOpenTtsSettings: () -> Unit = {},
 ) {
     var confirm by remember { mutableStateOf<VoiceProfile?>(null) }
-    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Button(onCreate, Modifier.testTag("createVoice")) { Text("Create voice") } }
-        if (voices.isEmpty()) item { Text("No voices yet. Create one by reading a short consent sentence in Hindi and English.") }
+    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (voices.isEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VoiceOrb(Modifier.fillMaxWidth().height(200.dp))
+                Text("No voices yet", style = MaterialTheme.typography.headlineSmall)
+                Text("Create one by reading a short consent sentence in Hindi and English.", color = Twin.Mist)
+            }
+        }
+        item {
+            Button(
+                onCreate,
+                Modifier.fillMaxWidth().height(56.dp).testTag("createVoice"),
+                shape = RoundedCornerShape(28.dp),
+            ) { Text("Create voice", style = MaterialTheme.typography.titleMedium) }
+        }
         if (ttsActive != null && voices.any { it.id == ttsActive }) item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     "Other apps can speak with this voice once VoiceTwin is the preferred engine in Android's " +
                         "text-to-speech settings. Its speech is watermarked too.",
                     style = MaterialTheme.typography.bodySmall,
+                    color = Twin.Mist,
                 )
                 TextButton(onOpenTtsSettings, Modifier.testTag("openTtsSettings")) { Text("Open text-to-speech settings") }
             }
         }
         items(voices, key = { it.id }) { v ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(v.name, style = MaterialTheme.typography.titleMedium)
-                    Text(DateFormat.getDateInstance().format(Date(v.createdAt)), style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Lang.entries.filter { it in v.refs }.forEach { Chip(it.name) }
-                        if (v.consentVerified) Chip("Consent verified", Modifier.testTag("consent:${v.id}"))
-                        if (v.id == ttsActive) Chip("System TTS voice", Modifier.testTag("ttsActive:${v.id}"))
+            Column(
+                Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Twin.Deck).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val langs = Lang.entries.filter { it in v.refs }
+                    VoiceOrb(Modifier.size(64.dp), color = { langs.singleOrNull()?.let(Twin::of) })
+                    Column(Modifier.weight(1f)) {
+                        Text(v.name, style = MaterialTheme.typography.headlineSmall)
+                        Text(DateFormat.getDateInstance().format(Date(v.createdAt)), style = MaterialTheme.typography.bodySmall, color = Twin.Mist)
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({ onSpeak(v.id) }, Modifier.testTag("speak:${v.id}")) { Text("Speak") }
-                        if (v.id != ttsActive) TextButton({ onUseForTts(v.id) }, Modifier.testTag("tts:${v.id}")) { Text("Use for system TTS") }
-                        TextButton({ confirm = v }, Modifier.testTag("delete:${v.id}")) { Text("Delete") }
-                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Lang.entries.filter { it in v.refs }.forEach { Chip(if (it == Lang.HI) "Hindi" else "English", Twin.of(it)) }
+                    if (v.consentVerified) Chip("Consent verified", Twin.Paper, Modifier.testTag("consent:${v.id}"))
+                    if (v.id == ttsActive) Chip("System TTS voice", Twin.Paper, Modifier.testTag("ttsActive:${v.id}"))
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button({ onSpeak(v.id) }, Modifier.testTag("speak:${v.id}"), shape = RoundedCornerShape(24.dp)) { Text("Speak") }
+                    if (v.id != ttsActive) TextButton({ onUseForTts(v.id) }, Modifier.testTag("tts:${v.id}")) { Text("Use for system TTS") }
+                    TextButton({ confirm = v }, Modifier.testTag("delete:${v.id}")) { Text("Delete", color = Twin.Rose) }
                 }
             }
         }
@@ -137,8 +166,8 @@ fun VoicesContent(
 }
 
 @Composable
-private fun Chip(text: String, modifier: Modifier = Modifier) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small, modifier = modifier) {
-        Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+private fun Chip(text: String, tint: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    Surface(color = tint.copy(alpha = 0.14f), shape = RoundedCornerShape(50), modifier = modifier) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
     }
 }

@@ -1,8 +1,30 @@
 package com.voicetwin.detector
 
+import com.voicetwin.ui.theme.BackButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.voicetwin.ui.orb.LiveOrb
+import com.voicetwin.ui.theme.Twin
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +56,7 @@ fun DetectorRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: DetectorView
         topBar = {
             TopAppBar(
                 title = { Text("Check a recording") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+                navigationIcon = { BackButton(onBack) },
             )
         },
     ) { pad ->
@@ -44,25 +66,34 @@ fun DetectorRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: DetectorView
 
 @Composable
 fun DetectorContent(phase: DetectPhase, onPick: () -> Unit, onOpenModels: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Pick an audio file to see whether VoiceTwin made it. The check runs on this phone.")
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).animateContentSize(tween(260)),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Pick an audio file to see whether VoiceTwin made it. The check runs on this phone.", color = Twin.Mist)
         when (phase) {
             DetectPhase.Checking -> {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Checking…")
+                LiveOrb(Modifier.fillMaxWidth().height(220.dp), color = Twin.Mist, level = 0.15f)
+                Text("Checking…", style = MaterialTheme.typography.headlineSmall)
             }
-            is DetectPhase.Result -> Column(Modifier.testTag("result"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            is DetectPhase.Result -> Column(Modifier.testTag("result"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tint = when (phase.verdict) {
+                    Verdict.VOICETWIN -> Twin.Rose
+                    Verdict.OTHER -> Twin.Marigold
+                    Verdict.NONE -> Twin.Lagoon
+                }
+                Gauge(phase.percent / 100f, tint, Modifier.fillMaxWidth().height(220.dp))
                 Text(
                     when (phase.verdict) {
                         Verdict.VOICETWIN -> "AI-generated (VoiceTwin) likely"
                         Verdict.OTHER -> "A watermark was found, but not VoiceTwin's"
                         Verdict.NONE -> "No VoiceTwin watermark found"
                     },
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                 )
-                Text("Watermark probability ${phase.percent} %", modifier = Modifier.testTag("probability"))
+                Text("Watermark probability ${phase.percent} %", color = Twin.Mist, modifier = Modifier.testTag("probability"))
                 if (phase.verdict == Verdict.NONE) {
-                    Text("A missing watermark does not prove a recording is real.", style = MaterialTheme.typography.bodySmall)
+                    Text("A missing watermark does not prove a recording is real.", style = MaterialTheme.typography.bodySmall, color = Twin.Mist)
                 }
             }
             is DetectPhase.MissingModels -> {
@@ -73,7 +104,27 @@ fun DetectorContent(phase: DetectPhase, onPick: () -> Unit, onOpenModels: () -> 
             DetectPhase.Idle -> Unit
         }
         if (phase != DetectPhase.Checking) {
-            Button(onClick = onPick, modifier = Modifier.testTag("pick")) { Text("Choose audio file") }
+            Button(
+                onClick = onPick,
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp).testTag("pick"),
+            ) { Text("Choose audio file", style = MaterialTheme.typography.titleMedium) }
         }
+    }
+}
+
+/** The watermark probability as a ring that fills from empty when the result arrives, with the number inside. */
+@Composable
+private fun Gauge(value: Float, tint: Color, modifier: Modifier) {
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(value) { shown.animateTo(value.coerceIn(0f, 1f), tween(900, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension * 0.4f
+            val tl = Offset(size.width / 2 - r, size.height / 2 - r)
+            drawCircle(Twin.Rim, r, style = Stroke(10.dp.toPx()))
+            drawArc(tint, -90f, 360f * shown.value, false, tl, Size(r * 2, r * 2), style = Stroke(10.dp.toPx(), cap = StrokeCap.Round))
+        }
+        Text("${(shown.value * 100).roundToInt()}%", style = MaterialTheme.typography.displayMedium, color = tint)
     }
 }

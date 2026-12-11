@@ -1,5 +1,6 @@
 package com.voicetwin.createvoice
 
+import com.voicetwin.ui.theme.BackButton
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -7,7 +8,26 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import com.voicetwin.ui.orb.LiveOrb
+import com.voicetwin.ui.theme.SpokenNow
+import com.voicetwin.ui.theme.Twin
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,7 +131,7 @@ fun CreateVoiceRoute(onBack: () -> Unit, onSaved: () -> Unit, onOpenModels: () -
         }
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Create voice") }, navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }) },
+        topBar = { TopAppBar(title = { Text("Create voice", style = MaterialTheme.typography.titleLarge) }, navigationIcon = { BackButton(onBack) }) },
     ) { pad ->
         CreateVoiceContent(state, micDenied, actions, Modifier.fillMaxSize().padding(pad))
     }
@@ -120,23 +140,40 @@ fun CreateVoiceRoute(onBack: () -> Unit, onSaved: () -> Unit, onOpenModels: () -
 @Composable
 fun CreateVoiceContent(state: CreateVoiceState, micDenied: Boolean, actions: CreateVoiceActions, modifier: Modifier = Modifier) {
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        when (state) {
+            is CreateVoiceState.Ready -> Steps(state.lang)
+            is CreateVoiceState.Recording -> Steps(state.lang)
+            is CreateVoiceState.Processing -> Steps(state.lang)
+            is CreateVoiceState.Rejected -> Steps(state.lang)
+            is CreateVoiceState.Review -> Steps(state.lang)
+            is CreateVoiceState.Naming -> Steps(null)
+            else -> Unit
+        }
+        AnimatedContent(
+            targetState = state,
+            contentKey = { it::class to ((it as? CreateVoiceState.Ready)?.lang ?: (it as? CreateVoiceState.Recording)?.lang) },
+            transitionSpec = { (fadeIn(tween(280, delayMillis = 60)) + scaleIn(tween(280, delayMillis = 60), initialScale = 0.97f)) togetherWith fadeOut(tween(140)) },
+            label = "step",
+        ) { state ->
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         when (state) {
             CreateVoiceState.Checking, CreateVoiceState.Saving -> CircularProgressIndicator()
             is CreateVoiceState.MissingModels -> {
-                Text("Some models are not installed yet", style = MaterialTheme.typography.titleMedium)
+                Text("Some models are not installed yet", style = MaterialTheme.typography.headlineSmall)
                 Text("Create Voice needs: ${state.packIds.joinToString()}.", Modifier.testTag("missingPacks"))
                 Button(actions::openModels, Modifier.testTag("setupModels")) { Text("Set up models") }
             }
             is CreateVoiceState.Ready -> {
-                Text(state.lang.step(), style = MaterialTheme.typography.titleMedium)
+                LiveOrb(Modifier.fillMaxWidth().height(190.dp), color = Twin.of(state.lang), spinning = false)
+                Text("Read this out loud first", style = MaterialTheme.typography.labelLarge, color = Twin.Mist)
+                SentenceBlock(state.sentence, state.lang)
                 Text(
-                    "Read the sentence below out loud first. Then keep talking naturally in ${state.lang.label()} " +
-                        "for a few more seconds — 6 to 12 seconds in total. Find a quiet place.",
+                    "Then keep talking naturally in ${state.lang.label()}: 6 to 12 seconds in total, somewhere quiet.",
+                    color = Twin.Mist,
                 )
-                SentenceCard(state.sentence)
                 if (micDenied) {
                     Text(
                         "VoiceTwin needs the microphone to record your voice. The recording stays on this phone.",
@@ -145,69 +182,114 @@ fun CreateVoiceContent(state: CreateVoiceState, micDenied: Boolean, actions: Cre
                     )
                     OutlinedButton(actions::openSettings, Modifier.testTag("openSettings")) { Text("Open settings") }
                 }
-                Button(actions::start, Modifier.testTag("startRecording")) { Text("Start recording") }
+                BigButton("Start recording", actions::start, Modifier.testTag("startRecording"))
             }
             is CreateVoiceState.Recording -> {
-                Text(state.lang.step(), style = MaterialTheme.typography.titleMedium)
-                SentenceCard(state.sentence)
                 val level = ((state.dbfs + 60f) / 60f).coerceIn(0f, 1f)
-                LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth().testTag("level"))
-                Text("Recording… ${state.elapsedMs / 1000} s (6–12 s)")
-                Button(
-                    actions::stop,
-                    Modifier.testTag("stopRecording"),
-                    enabled = state.elapsedMs >= CreateVoiceViewModel.MIN_MS,
-                ) { Text("Stop") }
+                LiveOrb(
+                    Modifier.fillMaxWidth().height(240.dp).testTag("level"),
+                    color = Twin.of(state.lang),
+                    level = level,
+                    progress = (state.elapsedMs / CreateVoiceViewModel.MAX_MS.toFloat()).coerceIn(0f, 1f),
+                )
+                Text(
+                    "Recording ${state.elapsedMs / 1000} s",
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    if (state.elapsedMs < CreateVoiceViewModel.MIN_MS) "Keep going. You can stop after ${CreateVoiceViewModel.MIN_MS / 1000} s."
+                    else "Stop whenever you like. It stops by itself at ${CreateVoiceViewModel.MAX_MS / 1000} s.",
+                    color = Twin.Mist,
+                )
+                SentenceBlock(state.sentence, state.lang)
+                BigButton("Stop", actions::stop, Modifier.testTag("stopRecording"), enabled = state.elapsedMs >= CreateVoiceViewModel.MIN_MS)
             }
             is CreateVoiceState.Processing -> {
-                Text("Checking your ${state.lang.label()} take…", style = MaterialTheme.typography.titleMedium)
-                Text("Trimming silence, transcribing and checking the consent sentence. This stays on your phone.")
-                CircularProgressIndicator()
+                LiveOrb(Modifier.fillMaxWidth().height(220.dp), color = Twin.Mist, level = 0.15f)
+                Text("Checking your ${state.lang.label()} take…", style = MaterialTheme.typography.headlineSmall)
+                Text("Trimming silence, transcribing and checking the consent sentence. This stays on your phone.", color = Twin.Mist)
             }
             is CreateVoiceState.Rejected -> {
-                Text("Let's try that again", style = MaterialTheme.typography.titleMedium)
+                Text("Let's try that again", style = MaterialTheme.typography.headlineSmall)
                 state.reasons.forEach { Text("• ${it.message()}") }
-                state.transcript?.let { Text("We heard: “$it”", style = MaterialTheme.typography.bodySmall) }
-                Button(actions::retry, Modifier.testTag("retry")) { Text("Try again") }
+                state.transcript?.let { Text("We heard: “$it”", style = MaterialTheme.typography.bodySmall, color = Twin.Mist) }
+                BigButton("Try again", actions::retry, Modifier.testTag("retry"))
             }
             is CreateVoiceState.Review -> {
-                Text("${state.lang.step()} — sounds good", style = MaterialTheme.typography.titleMedium)
-                Text("Check the text matches exactly what you said. The voice engine uses it as the reference transcript.")
+                Text("Your ${state.lang.label()} take sounds good", style = MaterialTheme.typography.headlineSmall)
+                Text("Check the text matches exactly what you said. The voice engine uses it as the reference transcript.", color = Twin.Mist)
                 OutlinedTextField(
                     value = state.refText,
                     onValueChange = actions::editRefText,
                     label = { Text("What you said") },
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth().testTag("refText"),
                 )
+                BigButton("Use this take", actions::accept, Modifier.testTag("accept"), enabled = state.refText.isNotBlank())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(actions::play, Modifier.testTag("play")) { Text("Play") }
-                    OutlinedButton(actions::retry, Modifier.testTag("redo")) { Text("Record again") }
-                    Button(actions::accept, Modifier.testTag("accept"), enabled = state.refText.isNotBlank()) { Text("Use this take") }
+                    OutlinedButton(actions::play, Modifier.weight(1f).testTag("play")) { Text("Play") }
+                    OutlinedButton(actions::retry, Modifier.weight(1f).testTag("redo")) { Text("Record again") }
                 }
             }
             is CreateVoiceState.Naming -> {
-                Text("Name this voice", style = MaterialTheme.typography.titleMedium)
+                LiveOrb(Modifier.fillMaxWidth().height(190.dp), spinning = false)
+                Text("Name this voice", style = MaterialTheme.typography.headlineSmall)
                 OutlinedTextField(
                     value = state.name,
                     onValueChange = actions::setName,
                     label = { Text("Name") },
                     singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth().testTag("name"),
                 )
-                Button(actions::save, Modifier.testTag("save"), enabled = state.name.isNotBlank()) { Text("Save voice") }
+                BigButton("Save voice", actions::save, Modifier.testTag("save"), enabled = state.name.isNotBlank())
             }
             is CreateVoiceState.Saved -> Text("Saved.")
             is CreateVoiceState.Failed -> {
                 Text(state.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("failed"))
-                Button(actions::retry, Modifier.testTag("retry")) { Text("Try again") }
+                BigButton("Try again", actions::retry, Modifier.testTag("retry"))
+            }
+        }
+        }
+        }
+    }
+}
+
+/** The two takes, in order: Hindi then English. [current] null = both done. */
+@Composable
+private fun Steps(current: Lang?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Lang.HI, Lang.EN).forEachIndexed { i, lang ->
+            val done = current == null || (current == Lang.EN && lang == Lang.HI)
+            val now = lang == current
+            val tint = Twin.of(lang)
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (now) tint.copy(alpha = 0.18f) else Twin.Deck,
+                border = BorderStroke(1.dp, if (now || done) tint else Twin.Rim),
+            ) {
+                Text(
+                    "${i + 1}  ${lang.label()}${if (done) "  ✓" else ""}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (now || done) tint else Twin.Mist,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SentenceCard(sentence: String) {
-    Card(Modifier.fillMaxWidth()) {
-        Text(sentence, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(16.dp).testTag("sentence"))
+private fun SentenceBlock(sentence: String, lang: Lang) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Twin.of(lang)))
+        Text(sentence, style = SpokenNow, modifier = Modifier.padding(start = 14.dp).testTag("sentence"))
+    }
+}
+
+@Composable
+private fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Button(onClick, modifier.fillMaxWidth().height(56.dp), enabled = enabled, shape = RoundedCornerShape(28.dp)) {
+        Text(text, style = MaterialTheme.typography.titleMedium)
     }
 }

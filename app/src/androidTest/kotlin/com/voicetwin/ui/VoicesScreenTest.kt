@@ -32,8 +32,8 @@ class VoicesScreenTest {
         rule.setContent { VoiceTwinTheme { VoicesContent(listOf(voice), {}, {}) } }
         rule.onNodeWithText("Priya").assertIsDisplayed()
         rule.onNodeWithTag("consent:v1").assertIsDisplayed()
-        rule.onNodeWithText("HI").assertIsDisplayed()
-        rule.onNodeWithText("EN").assertIsDisplayed()
+        rule.onNodeWithText("Hindi").assertIsDisplayed()
+        rule.onNodeWithText("English").assertIsDisplayed()
     }
 
     @Test
