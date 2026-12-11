@@ -9,6 +9,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import androidx.navigation.compose.rememberNavController
 import com.voicetwin.bench.BenchRoute
 import com.voicetwin.createvoice.CreateVoiceRoute
@@ -48,6 +50,8 @@ fun VoiceTwinNavHost() {
         popExitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(380, easing = ease)) { it / 8 } },
     ) {
         composable(Routes.ONBOARDING) {
+            val home: com.voicetwin.ui.home.HomeViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+            val setup by home.setup.collectAsStateWithLifecycle()
             HomeScreen(
                 HomeActions(
                     voices = { nav.navigate(Routes.VOICES) },
@@ -56,6 +60,7 @@ fun VoiceTwinNavHost() {
                     bench = { nav.navigate(Routes.BENCH) },
                     licenses = { nav.navigate(Routes.LICENSES) },
                 ),
+                setup,
             )
         }
         composable(Routes.MODELS) {

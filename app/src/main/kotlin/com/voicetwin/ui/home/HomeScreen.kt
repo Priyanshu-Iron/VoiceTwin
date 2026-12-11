@@ -35,6 +35,9 @@ import androidx.compose.ui.unit.dp
 import com.voicetwin.ui.orb.VoiceOrb
 import com.voicetwin.ui.orb.reducedMotion
 import com.voicetwin.ui.theme.Twin
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 
 class HomeActions(
     val voices: () -> Unit,
@@ -46,7 +49,7 @@ class HomeActions(
 
 /** Home: the twin orb assembles once, then the one thing to do (your voices) and quieter tools below. */
 @Composable
-fun HomeScreen(a: HomeActions) {
+fun HomeScreen(a: HomeActions, setup: List<SetupItem> = emptyList()) {
     val still = reducedMotion()
     // Assemble once per launch: coming back to Home (or rotating) must not replay it mid-transition.
     var played by rememberSaveable { mutableStateOf(still) }
@@ -79,6 +82,10 @@ fun HomeScreen(a: HomeActions) {
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier.fillMaxWidth().height(56.dp).testTag("homeVoices"),
             ) { Text("My voices", style = MaterialTheme.typography.titleMedium) }
+            if (Setup.needsAttention(setup)) {
+                Spacer(Modifier.height(16.dp))
+                SetupCard(setup, a.models)
+            }
             Spacer(Modifier.height(20.dp))
             Tool("Check a recording", "Find out whether a clip was made with VoiceTwin.", a.detector)
             Tool("Set up models", "Download or import the voice engines.", a.models)
@@ -86,6 +93,33 @@ fun HomeScreen(a: HomeActions) {
             Tool("Licenses", "Models, libraries and the typeface.", a.licenses, last = true)
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** What works yet and which model pack each missing part needs; tapping opens Models. */
+@Composable
+private fun SetupCard(items: List<SetupItem>, openModels: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Twin.Deck)
+            .clickable(role = Role.Button, onClick = openModels).padding(16.dp).testTag("setup"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Finish setting up", style = MaterialTheme.typography.titleMedium)
+        items.forEach { item ->
+            Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("setup:${item.title}")) {
+                Text(
+                    if (item.ready) "Ready" else "Missing",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (item.ready) Twin.Mist else if (item.optional) Twin.Mist else Twin.Rose,
+                    modifier = Modifier.width(72.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, style = MaterialTheme.typography.bodyLarge)
+                    if (!item.ready) Text("Needs ${item.missing.joinToString()}", style = MaterialTheme.typography.bodySmall, color = Twin.Mist)
+                }
+            }
+        }
+        Text("Open Models to download or import them.", style = MaterialTheme.typography.bodySmall, color = Twin.Paper)
     }
 }
 
