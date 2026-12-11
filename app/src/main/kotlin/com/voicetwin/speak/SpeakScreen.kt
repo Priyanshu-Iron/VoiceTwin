@@ -52,6 +52,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.text.style.TextOverflow
 import com.voicetwin.ui.theme.Twin
 import java.time.Instant
+import kotlin.math.roundToInt
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import android.Manifest
@@ -227,12 +228,22 @@ fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
     }
 }
 
+/** Below this the clip is unlikely to pass as the same speaker (other people scored 0.2 to 0.4 in our check). */
+private const val LOW_MATCH = 0.5f
+
 /** Finished Speaks, newest first: play again without generating, or save, share, delete. */
 @Composable
 private fun Clips(clips: List<Clip>, playing: String?, a: SpeakActions) {
     val time = remember { DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault()) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("clips")) {
-        Text("Your clips", style = MaterialTheme.typography.titleMedium)
+        Column {
+            Text("Your clips", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Voice match compares each clip with your recording. Your own recordings score about 80 to 90%.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Twin.Mist,
+            )
+        }
         clips.forEach { c ->
             key(c.id) {
                 val now = playing == c.id
@@ -248,6 +259,14 @@ private fun Clips(clips: List<Clip>, playing: String?, a: SpeakActions) {
                             style = MaterialTheme.typography.bodySmall,
                             color = Twin.Mist,
                         )
+                        c.match?.let { m ->
+                            Text(
+                                "Voice match ${(m * 100).roundToInt().coerceIn(0, 100)}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (m < LOW_MATCH) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("match:${c.id}"),
+                            )
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FilledTonalButton({ a.playClip(c.id) }, Modifier.testTag("playClip:${c.id}")) { Text(if (now) "Stop" else "Play") }
                             TextButton({ a.saveClip(c.id) }, Modifier.testTag("saveClip:${c.id}")) { Text("Save") }

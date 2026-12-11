@@ -67,4 +67,24 @@ class FileClipLibraryTest {
         assertFalse(File(root, "gone").exists())
         assertThrows(IllegalArgumentException::class.java) { runBlocking { lib.load("v1", "../../secret") } }
     }
+
+    @Test
+    fun matchScore_isStoredWithTheClip() = runBlocking {
+        val a = lib.add("v1", "Hello.\nTwo lines.", "ZipVoice", pcm())
+        assertEquals(null, lib.clips("v1").first().single().match)
+        lib.setMatch("v1", a.id, 0.81f)
+        val back = lib.clips("v1").first().single()
+        assertEquals(0.81f, back.match!!, 1e-6f)
+        assertEquals("Hello.\nTwo lines.", back.text)
+    }
+
+    @Test
+    fun clipsKeptBeforeScoring_stillRead() = runBlocking {
+        val dir = File(root, "v1/clips").apply { mkdirs() }
+        com.voicetwin.audio.Wav.write(File(dir, "5-0000abcd.wav"), FloatArray(240), 24000)
+        File(dir, "5-0000abcd.txt").writeText("clip1\nDhVaani\n5\n10\nपुराना")
+        val c = lib.clips("v1").first().single()
+        assertEquals("पुराना", c.text)
+        assertEquals(null, c.match)
+    }
 }

@@ -14,7 +14,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /** One finished Speak, kept so it can be heard again without generating it again. */
-data class Clip(val id: String, val text: String, val engine: String, val durationMs: Long, val createdAt: Long)
+data class Clip(
+    val id: String,
+    val text: String,
+    val engine: String,
+    val durationMs: Long,
+    val createdAt: Long,
+    /** [VoiceMatch] score against the voice's recording, once measured. */
+    val match: Float? = null,
+)
 
 /** The clips spoken in each voice, newest first. They stay on the phone, inside the voice's own folder. */
 interface ClipLibrary {
@@ -22,6 +30,7 @@ interface ClipLibrary {
     suspend fun add(voiceId: String, text: String, engine: String, pcm: Pcm): Clip
     suspend fun load(voiceId: String, clipId: String): Pcm
     suspend fun delete(voiceId: String, clipId: String)
+    suspend fun setMatch(voiceId: String, clipId: String, match: Float)
 }
 
 /** Plays decoded audio and suspends until it ends; cancelling stops it. */
@@ -52,7 +61,7 @@ class FileClipLibrary(
         val tmp = File(dir, "${clip.id}.wav.tmp")
         Wav.write(tmp, pcm.samples, pcm.sampleRate, OutputNames.COMMENT)
         check(tmp.renameTo(File(dir, "${clip.id}.wav"))) { "could not keep the clip" }
-        File(dir, "${clip.id}.txt").writeText(listOf(VERSION, clip.engine, clip.createdAt, clip.durationMs, clip.text).joinToString("\n"))
+        writeMeta(dir, clip)
         list(voiceId).drop(MAX_PER_VOICE).forEach { remove(dir, it.id) }
         changes.update { it + 1 }
         clip
@@ -67,6 +76,20 @@ class FileClipLibrary(
         changes.update { it + 1 }
     }
 
+    override suspend fun setMatch(voiceId: String, clipId: String, match: Float) = withContext(io) {
+        val dir = File(File(voicesRoot, voiceId), CLIPS)
+        val clip = read(File(dir, "${safe(clipId)}.txt")) ?: return@withContext
+        writeMeta(dir, clip.copy(match = match))
+        changes.update { it + 1 }
+    }
+
+    private fun writeMeta(dir: File, c: Clip) {
+        val tmp = File(dir, "${c.id}.txt.tmp")
+        tmp.writeText(listOf(VERSION, c.engine, c.createdAt, c.durationMs, c.match?.toString().orEmpty(), c.text).joinToString("\n"))
+        val dst = File(dir, "${c.id}.txt")
+        if (!tmp.renameTo(dst)) { dst.delete(); check(tmp.renameTo(dst)) { "could not write clip details" } }
+    }
+
     private fun list(voiceId: String): List<Clip> {
         val dir = File(File(voicesRoot, voiceId), CLIPS)
         return dir.listFiles { f -> f.name.endsWith(".txt") }.orEmpty()
@@ -76,11 +99,19 @@ class FileClipLibrary(
     }
 
     private fun read(meta: File): Clip? {
-        val lines = runCatching { meta.readText() }.getOrNull()?.split("\n", limit = 5) ?: return null
-        if (lines.size < 5 || lines[0] != VERSION) return null
+        val text = runCatching { meta.readText() }.getOrNull() ?: return null
+        // clip1: version, engine, time, length, text. clip2 adds the match score before the text.
+        val fields = when {
+            text.startsWith("$VERSION\n") -> 6
+            text.startsWith("clip1\n") -> 5
+            else -> return null
+        }
+        val lines = text.split("\n", limit = fields)
+        if (lines.size < fields) return null
         return Clip(
-            meta.name.removeSuffix(".txt"), lines[4], lines[1],
+            meta.name.removeSuffix(".txt"), lines[fields - 1], lines[1],
             lines[3].toLongOrNull() ?: return null, lines[2].toLongOrNull() ?: return null,
+            match = if (fields == 6) lines[4].toFloatOrNull() else null,
         )
     }
 
@@ -95,7 +126,7 @@ class FileClipLibrary(
     companion object {
         const val MAX_PER_VOICE = 30
         private const val CLIPS = "clips"
-        private const val VERSION = "clip1"
+        private const val VERSION = "clip2"
         private val ID = Regex("[0-9]+-[0-9a-f]{8}")
     }
 }

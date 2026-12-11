@@ -102,7 +102,12 @@ class SpeakViewModelTest {
         }
         override suspend fun load(voiceId: String, clipId: String) = all.value.getValue(voiceId).first { it.first.id == clipId }.second
         override suspend fun delete(voiceId: String, clipId: String) = all.update { m -> m + (voiceId to m[voiceId].orEmpty().filter { it.first.id != clipId }) }
+        override suspend fun setMatch(voiceId: String, clipId: String, match: Float) =
+            all.update { m -> m + (voiceId to m[voiceId].orEmpty().map { (c, p) -> (if (c.id == clipId) c.copy(match = match) else c) to p }) }
     }
+
+    private var score: Float? = 0.8f
+    private val scoredLangs = mutableListOf<Lang>()
 
     /** Plays until cancelled. */
     private class FakePlayback : ClipPlayback {
@@ -118,6 +123,7 @@ class SpeakViewModelTest {
     private val playback = FakePlayback()
     private fun vm(id: String = "v1") = SpeakViewModel(
         SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner(), store, SpeakClock { nowMs }, keepAlive, clips, playback,
+        VoiceMatch { _, lang, _ -> scoredLangs += lang; score },
     )
 
     @Test
@@ -621,5 +627,20 @@ class SpeakViewModelTest {
         vm.speak(); advanceUntilIdle()
         assertEquals(SpeakPhase.Idle, vm.ui.value.phase)
         assertEquals("Could not keep this clip to play again.", vm.ui.value.message)
+    }
+
+    @Test
+    fun keptClip_getsAVoiceMatch_inItsMainLanguage() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        val c = spokenClip(vm, "नमस्ते। आप कैसे हैं? How are you?")
+        assertEquals(0.8f, c.match!!, 1e-6f)
+        assertEquals(listOf(Lang.HI), scoredLangs)
+    }
+
+    @Test
+    fun unmeasurableMatch_leavesTheClipUnscored() = runTest(main) {
+        score = null
+        val vm = vm(); advanceUntilIdle()
+        assertEquals(null, spokenClip(vm, "Hello.").match)
     }
 }

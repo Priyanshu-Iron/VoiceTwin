@@ -171,11 +171,13 @@ class SpeakScreenTest {
     @Test
     fun clips_listNewestFirst_andPlayReadsStopWhilePlaying() {
         val a = Recorder()
-        val clips = listOf(Clip("2-0000abcd", "Bye for now.", "ZipVoice", 1200, 2_000), Clip("1-0000abcd", "आज मौसम अच्छा है।", "DhVaani", 2400, 1_000))
+        val clips = listOf(Clip("2-0000abcd", "Bye for now.", "ZipVoice", 1200, 2_000), Clip("1-0000abcd", "आज मौसम अच्छा है।", "DhVaani", 2400, 1_000, match = 0.804f))
         var playing by mutableStateOf<String?>(null)
         rule.setContent { VoiceTwinTheme { SpeakContent(SpeakUi(voice = voice, phase = SpeakPhase.Idle, clips = clips, playingClip = playing), a) } }
         rule.onNodeWithTag("clips").performScrollTo()
         rule.onNodeWithText("आज मौसम अच्छा है।").assertExists()
+        rule.onNodeWithTag("match:1-0000abcd").assertTextEquals("Voice match 80%")
+        rule.onNodeWithTag("match:2-0000abcd").assertDoesNotExist()
         rule.onNodeWithTag("playClip:1-0000abcd").performScrollTo().assertTextEquals("Play").performClick()
         rule.onNodeWithTag("saveClip:1-0000abcd").performClick()
         rule.onNodeWithTag("deleteClip:2-0000abcd").performScrollTo().performClick()

@@ -69,5 +69,8 @@ object EngineModule {
         FileClipLibrary(java.io.File(ctx.filesDir, "voices"))
 
     @Provides
+    fun voiceMatch(m: EmbeddingVoiceMatch): VoiceMatch = m
+
+    @Provides
     fun clipPlayback(player: com.voicetwin.audio.ClipPlayer): ClipPlayback = ClipPlayback(player::play)
 }

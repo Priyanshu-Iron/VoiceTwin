@@ -88,6 +88,7 @@ class SpeakViewModel @Inject constructor(
     private val keepAlive: KeepAlive,
     private val clips: ClipLibrary,
     private val playback: ClipPlayback,
+    private val match: VoiceMatch,
 ) : ViewModel() {
     private val voiceId: String = checkNotNull(savedState["voiceId"])
     private val _ui = MutableStateFlow(SpeakUi())
@@ -189,7 +190,7 @@ class SpeakViewModel @Inject constructor(
                         SpeakEvent.Done -> {
                             _ui.update { it.copy(phase = SpeakPhase.Idle) }
                             // Only a Speak that ran to the end is kept (a stopped one can still be saved or shared).
-                            keep(u.text.trim(), lines.map { it.engine }.distinct().joinToString(" + "))
+                            keep(voice, u.text.trim(), lines)
                         }
                     }
                 }
@@ -239,11 +240,16 @@ class SpeakViewModel @Inject constructor(
         }
     }
 
-    /** Keeps the finished Speak as a clip; failing to keep it does not fail the Speak. */
-    private suspend fun keep(text: String, engine: String) {
+    /**
+     * Keeps the finished Speak as a clip, then scores how close it is to the voice's recording in
+     * the clip's main language. Failing either does not fail the Speak.
+     */
+    private suspend fun keep(voice: VoiceProfile, text: String, lines: List<SpokenLine>) {
         val pcm = synth.lastOutput() ?: return
         try {
-            clips.add(voiceId, text, engine, pcm)
+            val clip = clips.add(voiceId, text, lines.map { it.engine }.distinct().joinToString(" + "), pcm)
+            val lang = lines.groupingBy { it.lang }.eachCount().maxByOrNull { it.value }?.key ?: return
+            match.score(voice, lang, pcm)?.let { clips.setMatch(voiceId, clip.id, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
