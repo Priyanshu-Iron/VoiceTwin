@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.voicetwin.ui.FrameRates
+import com.voicetwin.ui.frameRate
 import com.voicetwin.ui.theme.Twin
 import kotlin.math.PI
 import kotlin.math.cos
@@ -155,7 +157,8 @@ fun LiveOrb(
     }
     val shown = androidx.compose.animation.core.animateFloatAsState(if (still) 0f else level, label = "level")
     VoiceOrb(
-        modifier,
+        // Spins on every frame, also while the engine speaks: 60 Hz, even when the app asks for 120.
+        modifier.frameRate(FrameRates.AMBIENT),
         color = { color },
         spin = { 0.6f + clock.floatValue * 0.4f },
         level = { shown.value },
