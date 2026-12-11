@@ -34,3 +34,6 @@ Thumbs.db
 
 # Kotlin 2.x compiler session data
 .kotlin/
+
+# Release signing key and its passwords (local only, back them up)
+keystore/

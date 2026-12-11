@@ -59,8 +59,12 @@ tools\.venv\Scripts\python.exe -I tools\fetch_sherpa_aar.py       # once, before
 ```bash
 ./gradlew :app:assembleDebug              # debug APK (arm64-v8a + x86_64)
 ./gradlew :app:installDebug               # onto the connected phone or emulator
-./gradlew :app:assembleRelease            # arm64-only, unsigned
+./gradlew :app:assembleRelease            # arm64-only, shrunk with R8 (~66 MB), signed if a key exists
 ```
+
+**Release signing.** The release key lives in `keystore/` (git-ignored): `voicetwin-release.jks` plus `keystore.properties` with its passwords. Back both up somewhere safe. An app signed with a different key can't update this one, and Android won't install a release build over the debug build either. To move from the debug build, uninstall it first, which deletes its voices and imported models. Without `keystore/`, the release APK comes out unsigned.
+
+`-PreleaseAbi=x86_64` builds the same release for the emulator, to check that R8 didn't strip anything the app needs. The native engines find their Java classes by name, so `app/proguard-rules.pro` keeps sherpa-onnx and onnxruntime whole.
 
 ### Models
 

@@ -1,6 +1,13 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.voicetwin.android.application)
     alias(libs.plugins.voicetwin.hilt)
+}
+
+// Release signing: keystore/keystore.properties next to the project (git-ignored; see README).
+val releaseKeys = rootProject.file("keystore/keystore.properties").takeIf { it.isFile }?.let { f ->
+    Properties().apply { f.inputStream().use { load(it) } }
 }
 
 android {
@@ -9,6 +16,24 @@ android {
         applicationId = "com.voicetwin"
         versionCode = 1
         versionName = "0.1.0"
+    }
+    signingConfigs {
+        if (releaseKeys != null) create("release") {
+            storeFile = rootProject.file("keystore/voicetwin-release.jks")
+            storePassword = releaseKeys.getProperty("storePassword")
+            keyAlias = releaseKeys.getProperty("keyAlias")
+            keyPassword = releaseKeys.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+            // -PreleaseAbi=x86_64 builds the same release for the emulator (to smoke-test R8).
+            (project.findProperty("releaseAbi") as String?)?.let { ndk.abiFilters.clear(); ndk.abiFilters += it }
+        }
     }
 }
 
