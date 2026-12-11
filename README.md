@@ -15,7 +15,7 @@
 [![Code licence: MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
 ![Models](https://img.shields.io/badge/models-non--commercial-orange)
 
-[Features](#features) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Performance](#performance) · [Privacy & safety](#privacy--safety) · [Licences](#model-licences)
+[Who it can help](#who-it-can-help) · [Features](#features) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Performance](#performance) · [Privacy & safety](#privacy--safety) · [Licences](#model-licences)
 
 </div>
 
@@ -42,6 +42,24 @@ All inference runs **on the phone**. The network is used only for the one-time m
 - ✅ **Consent built in:** a voice is created only after the consent sentence is read live, and both takes come from the same speaker.
 - 🔏 **Watermarked output:** every generated sample carries an inaudible **AudioSeal** watermark, and the app ships its own detector.
 - 🔊 **System-wide TTS:** other Android apps can speak with your cloned voice.
+
+## Who it can help
+
+VoiceTwin is built for people who need **their own voice** in more places, in the languages they actually speak, without handing their voice to a cloud service.
+
+| Use case | How VoiceTwin helps |
+|---|---|
+| 🩺 **People at risk of losing their voice** | Someone facing throat cancer surgery, ALS/MND, Parkinson's or a stroke can record their voice while they still can. Later, typed text can still be spoken in a voice that sounds like them, in Hindi and English, instead of a generic robot voice. |
+| 💬 **Speech impairments (AAC)** | People who can type but find speaking hard can use their cloned voice as a personal **system TTS**, so communication apps and screen readers speak in their voice. |
+| 👁️ **Low vision and screen readers** | Set as Android's TTS engine, VoiceTwin lets any app read aloud in a familiar voice, such as a family member's (with their consent), which many older listeners find easier to follow. |
+| 👵 **Families across languages** | Messages, reminders or stories in Hindi, English or natural Hinglish, spoken in a parent's or grandparent's voice, for relatives who are more comfortable in one language. |
+| 🎓 **Teachers and educators** | Turn written notes into spoken lessons in the teacher's own voice, in both languages, without recording every lesson by hand. |
+| 🎬 **Creators and narration** | Draft voice-overs, explainers or podcast intros in your own voice in Hindi and English, then re-record only what needs it. Every output is watermarked and labelled as AI-generated. |
+| 📶 **Offline and privacy-sensitive settings** | Everything runs on the phone, so it works without internet after setup, for example in rural areas with poor connectivity, and voice data never leaves the device. |
+| 🔬 **Research on responsible voice AI** | A working reference for on-device Indic TTS with consent checks, speaker verification and audio watermarking, measured on a real mid-range phone. |
+
+> [!IMPORTANT]
+> VoiceTwin is for cloning **your own voice**, or the voice of someone who has agreed to it. The live consent sentence, the same-speaker check and the watermark exist to make impersonation harder. Using a cloned voice to deceive anyone is not an intended use.
 
 ## Features
 
