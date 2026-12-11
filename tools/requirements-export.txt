@@ -1,0 +1,6 @@
+# IndicF5 export (tools/export_indicf5.py) on top of requirements.txt. CPU wheels:
+#   pip install -r tools/requirements-export.txt --extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.10.0
+safetensors==0.8.0
+# only for make_indicf5_vectors.py's cross-check of the character rule
+jieba==0.42.1

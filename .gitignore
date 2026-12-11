@@ -1,0 +1,39 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Third-party downloads (fetched by scripts, verified by checksum)
+third_party/
+tools/.cache/
+tools/.venv/
+
+# Personal voice recordings and generated audio
+tools/spike/ref/
+tools/spike/out/
+
+# Python
+__pycache__/
+*.pyc
+
+# Agent workspace
+.superpowers/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Kotlin 2.x compiler session data
+.kotlin/
+
+# Release signing key and its passwords (local only, back them up)
+keystore/

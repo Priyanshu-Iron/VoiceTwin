@@ -1,0 +1,17 @@
+# manufacturer=Google
+# model=sdk_gphone64_x86_64
+# soc=AOSP ranchu
+# abi=x86_64
+# cores=4
+# ram_mb=2472
+# android=16 (API 36)
+# app_version=0.1.0
+# emulator=true
+# time=2026-12-10T20:27:02.486695
+engine,lang,steps,status,note,cold_load_ms,first_audio_ms,total_ms,audio_s,rtf,peak_rss_mb,rss_reset,similarity
+zipvoice-en,EN,4,ok,,1557,2219,3665,4.821,0.760,770.7,true,0.639
+zipvoice-en,EN,8,ok,,1671,4036,6727,4.821,1.395,825.7,true,0.715
+dhvaani-hi,HI,8,ok,,2085,12406,28829,4.107,7.020,1251.8,true,0.739
+dhvaani-hi,HI,16,ok,,2101,24793,54875,4.107,13.363,1160.7,true,0.806
+indicf5-hi,HI,8,ok,,1417,32276,70454,4.021,17.520,1034.2,true,0.803
+indicf5-hi,HI,16,ok,,1232,63408,137816,4.021,34.271,1035.3,true,0.811

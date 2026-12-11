@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "zipvoice-en",
+      "engine": "en",
+      "title": "English voice cloning (ZipVoice distill int8)",
+      "license": "CC-BY-NC-4.0 (weights, Emilia data); Apache-2.0 (code)",
+      "licenseUrl": "https://huggingface.co/k2-fsa/ZipVoice",
+      "nonCommercial": true,
+      "gated": false,
+      "importOnly": false,
+      "downloads": [
+        {
+          "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2",
+          "sha256": "77219c8b40f4ee8d73a7f902305ff6c1128ef9b54461c41b4ca6ed890b6c2803",
+          "size": 109162785,
+          "archive": "TAR_BZ2"
+        },
+        {
+          "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt",
+          "sha256": "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a",
+          "size": 6305773,
+          "archive": "NONE"
+        }
+      ],
+      "files": [
+        {
+          "path": "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia/encoder.int8.onnx",
+          "sha256": "f2de9a761a85e5ddd125dee6e05bad1c7ee92c11b83b4d775dab216a6aa41379",
+          "size": 5570211
+        },
+        {
+          "path": "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia/decoder.int8.onnx",
+          "sha256": "3cc2e08a96610d7ea1b227398e97cdbbe0414499741d3aec0b8113db2a2ab251",
+          "size": 124657100
+        },
+        {
+          "path": "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia/tokens.txt",
+          "sha256": "ce98c1afc5f7a20c2484dffdd68a1fff0a4a2cc707328833750c4476c37cdbda",
+          "size": 2570
+        },
+        {
+          "path": "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia/lexicon.txt",
+          "sha256": "c94b049d970e971acdc2a7e5e7b23ca594222a9d640e417c711f2ad1e7bb7d46",
+          "size": 1727147
+        },
+        {
+          "path": "lexicon-en-us.txt",
+          "sha256": "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a",
+          "size": 6305773
+        }
+      ]
+    },
+    {
+      "id": "vocos-24k",
+      "engine": "shared",
+      "title": "Vocoder (Vocos 24 kHz)",
+      "license": "MIT",
+      "licenseUrl": "https://huggingface.co/charactr/vocos-mel-24khz",
+      "nonCommercial": false,
+      "gated": false,
+      "importOnly": false,
+      "downloads": [
+        {
+          "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos_24khz.onnx",
+          "sha256": "bcb3b970e384161c4d634f0bb9e999ff1c471b34c9bc0b1049a5014065ed3cc0",
+          "size": 54157409,
+          "archive": "NONE"
+        }
+      ],
+      "files": [
+        {
+          "path": "vocos_24khz.onnx",
+          "sha256": "bcb3b970e384161c4d634f0bb9e999ff1c471b34c9bc0b1049a5014065ed3cc0",
+          "size": 54157409
+        }
+      ]
+    },
+    {
+      "id": "dhvaani-hi",
+      "engine": "hi",
+      "title": "Hindi voice cloning (DhVaani-0.5 int8)",
+      "license": "CC-BY-NC-4.0 (gated; derived from ARTPARK-IISc/DhVaani-0.5)",
+      "licenseUrl": "https://huggingface.co/ARTPARK-IISc/DhVaani-0.5",
+      "nonCommercial": true,
+      "gated": true,
+      "importOnly": true,
+      "downloads": [],
+      "files": [
+        {
+          "path": "text_encoder_int8.onnx",
+          "sha256": "6477a4250d67d50c9a6885488d0fa4edfe004135e1270df53b0e4b38681d8013",
+          "size": 6131125
+        },
+        {
+          "path": "fm_decoder_int8.onnx",
+          "sha256": "051139d958ca71a88ee609d99d345daf051dab520038d8f2b24763504ff690cc",
+          "size": 124752448
+        },
+        {
+          "path": "tokens.txt",
+          "sha256": "5ab10f795d0231bcc800defc1213cec4d0bf59b840711daa67e51ab318b38cf8",
+          "size": 8065
+        }
+      ]
+    },
+    {
+      "id": "indicf5-hi",
+      "engine": "hi-hq",
+      "title": "High quality Hindi voice cloning (IndicF5 int8, slow)",
+      "license": "MIT on the model card (gated; ai4bharat/IndicF5); may derive from CC-BY-NC F5-TTS base weights",
+      "licenseUrl": "https://huggingface.co/ai4bharat/IndicF5",
+      "nonCommercial": true,
+      "gated": true,
+      "importOnly": true,
+      "downloads": [],
+      "files": [
+        {
+          "path": "indicf5_mel.onnx",
+          "sha256": "320c3b3cb210690005d125453b8cc3afd9aabce4db5a803cdf211f9e1bffb850",
+          "size": 13012719
+        },
+        {
+          "path": "indicf5_step_int8.onnx",
+          "sha256": "191a4def89685dfba7e466eef37ebd8d277d2aa6f6f85a125d7f91a02521db3d",
+          "size": 364439741
+        },
+        {
+          "path": "vocab.txt",
+          "sha256": "d3a5ff6aac12ea4fb50628a66a97b20c1e83b9e5ca356e5afae17b511cda96df",
+          "size": 11283
+        }
+      ]
+    },
+    {
+      "id": "asr-omni",
+      "engine": "asr",
+      "title": "Speech recognition, Hindi + English (Omnilingual ASR 300M int8)",
+      "license": "Apache-2.0",
+      "licenseUrl": "https://github.com/facebookresearch/omnilingual-asr",
+      "nonCommercial": false,
+      "gated": false,
+      "importOnly": false,
+      "downloads": [
+        {
+          "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05.tar.bz2",
+          "sha256": "951b32409aade32bd525310bb39e9666773ba3fc611a39e817f620936d76c631",
+          "size": 292313120,
+          "archive": "TAR_BZ2"
+        }
+      ],
+      "files": [
+        {
+          "path": "sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05/model.int8.onnx",
+          "sha256": "e3042b2f3b3ef0af2211bf99d2b4bf94a21f5ac0e9898827e7dd6d003a860e91",
+          "size": 365841453
+        },
+        {
+          "path": "sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05/tokens.txt",
+          "sha256": "7d99997ef207ff14c2cfe825f2aa037528ea250113cc3c6392bfe49326884ba6",
+          "size": 90630
+        }
+      ]
+    },
+    {
+      "id": "silero-vad",
+      "engine": "asr",
+      "title": "Voice activity detection (Silero VAD)",
+      "license": "MIT",
+      "licenseUrl": "https://github.com/snakers4/silero-vad",
+      "nonCommercial": false,
+      "gated": false,
+      "importOnly": false,
+      "downloads": [
+        {
+          "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+          "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+          "size": 643854,
+          "archive": "NONE"
+        }
+      ],
+      "files": [
+        {
+          "path": "silero_vad.onnx",
+          "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+          "size": 643854
+        }
+      ]
+    },
+    {
+      "id": "spk-wespeaker",
+      "engine": "safety",
+      "title": "Speaker check (WeSpeaker ResNet34)",
+      "license": "Unverified: WeSpeaker code is Apache-2.0; VoxCeleb-trained weights, check model card",
+      "licenseUrl": "https://github.com/wenet-e2e/wespeaker",
+      "nonCommercial": false,
+      "gated": false,
+      "importOnly": false,
+      "downloads": [
+        {
+          "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx",
+          "sha256": "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b",
+          "size": 26530589,
+          "archive": "NONE"
+        }
+      ],
+      "files": [
+        {
+          "path": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+          "sha256": "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b",
+          "size": 26530589
+        }
+      ]
+    },
+    {
+      "id": "audioseal",
+      "engine": "safety",
+      "title": "Watermark (AudioSeal 16-bit generator + detector)",
+      "license": "MIT (code and weights)",
+      "licenseUrl": "https://github.com/facebookresearch/audioseal",
+      "nonCommercial": false,
+      "gated": false,
+      "importOnly": false,
+      "downloads": [
+        {
+          "url": "https://huggingface.co/thapaee/audioseal-onnx/resolve/6c6ee967b2bec8304ead3145389301c8231dee26/audioseal-16bit-generator.onnx",
+          "sha256": "c7954ebc5a097c41c10b099d80e1cb218168d79ed56f19138b1f43d705a1524b",
+          "size": 58816949,
+          "archive": "NONE"
+        },
+        {
+          "url": "https://huggingface.co/thapaee/audioseal-onnx/resolve/6c6ee967b2bec8304ead3145389301c8231dee26/audioseal-16bit-detector.onnx",
+          "sha256": "02856c2d372472314c674fb000a1844c6c38b0a75703371dd9255f83e2a841c1",
+          "size": 34648090,
+          "archive": "NONE"
+        }
+      ],
+      "files": [
+        {
+          "path": "audioseal-16bit-generator.onnx",
+          "sha256": "c7954ebc5a097c41c10b099d80e1cb218168d79ed56f19138b1f43d705a1524b",
+          "size": 58816949
+        },
+        {
+          "path": "audioseal-16bit-detector.onnx",
+          "sha256": "02856c2d372472314c674fb000a1844c6c38b0a75703371dd9255f83e2a841c1",
+          "size": 34648090
+        }
+      ]
+    }
+  ]
+}

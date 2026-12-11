@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VoiceTwin as an Android text-to-speech engine (see tts/VoiceTwinTtsService). -->
+<tts-engine xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.voicetwin.MainActivity" />

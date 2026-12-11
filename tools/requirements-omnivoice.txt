@@ -1,0 +1,2 @@
+# P8 OmniVoice desktop spike (tools/omnivoice_ref.py), on top of requirements.txt
+tokenizers==0.23.3
