@@ -92,7 +92,7 @@ class WorkService : Service() {
     }
 
     private fun typeFor(work: Work): Int = when {
-        work == Work.SPEAKING && Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        work != Work.CHECKING_TAKE && Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         work == Work.CHECKING_TAKE && Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
         else -> 0
     }
@@ -110,7 +110,7 @@ class WorkService : Service() {
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
-        val speaking = n.work == Work.SPEAKING
+        val speaking = n.work != Work.CHECKING_TAKE
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_voicetwin)
             .setContentTitle(n.title)

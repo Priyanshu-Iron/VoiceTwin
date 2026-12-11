@@ -56,6 +56,10 @@ data class SpeakUi(
     val live: LiveLevels? = null,
     /** Time from tapping Speak to the first audio of the last Speak. */
     val firstAudioMs: Long? = null,
+    /** Finished Speaks in this voice, newest first: they replay without generating again. */
+    val clips: List<Clip> = emptyList(),
+    /** The clip playing now, if any. */
+    val playingClip: String? = null,
 )
 
 /** One sentence as spoken: its normalised [text], [lang], and the [engine] that speaks it. */
@@ -82,11 +86,14 @@ class SpeakViewModel @Inject constructor(
     private val store: OutputStore,
     private val clock: SpeakClock,
     private val keepAlive: KeepAlive,
+    private val clips: ClipLibrary,
+    private val playback: ClipPlayback,
 ) : ViewModel() {
     private val voiceId: String = checkNotNull(savedState["voiceId"])
     private val _ui = MutableStateFlow(SpeakUi())
     val ui: StateFlow<SpeakUi> = _ui.asStateFlow()
     private var job: Job? = null
+    private var clipJob: Job? = null
     private val shareChannel = Channel<String>(Channel.BUFFERED)
 
     /** One-shot content:// URIs to hand to the share sheet. */
@@ -94,7 +101,15 @@ class SpeakViewModel @Inject constructor(
 
     init {
         // Stop on the speaking notification (the app may be in the background).
-        viewModelScope.launch { keepAlive.stopRequests.collect { if (job != null) cancel() } }
+        viewModelScope.launch {
+            keepAlive.stopRequests.collect {
+                if (job != null) cancel()
+                stopClip()
+            }
+        }
+        viewModelScope.launch {
+            clips.clips(voiceId).collect { list -> _ui.update { it.copy(clips = list) } }
+        }
         viewModelScope.launch {
             voices.voices().collect { list ->
                 val v = list.firstOrNull { it.id == voiceId }
@@ -130,6 +145,7 @@ class SpeakViewModel @Inject constructor(
             return
         }
         val hq = u.highQuality
+        stopClip()
         val missing = langs.flatMap { synth.missingPacks(it, hq) }.distinct()
         if (missing.isNotEmpty()) {
             _ui.update { it.copy(phase = SpeakPhase.MissingModels(missing)) }
@@ -170,7 +186,11 @@ class SpeakViewModel @Inject constructor(
                             _ui.update { it.copy(phase = SpeakPhase.Speaking(e.index + 1, e.count), live = live, firstAudioMs = first) }
                             keepAlive.hold(Work.SPEAKING, title, "Sentence ${e.index + 1} of ${e.count}")
                         }
-                        SpeakEvent.Done -> _ui.update { it.copy(phase = SpeakPhase.Idle) }
+                        SpeakEvent.Done -> {
+                            _ui.update { it.copy(phase = SpeakPhase.Idle) }
+                            // Only a Speak that ran to the end is kept (a stopped one can still be saved or shared).
+                            keep(u.text.trim(), lines.map { it.engine }.distinct().joinToString(" + "))
+                        }
                     }
                 }
                 _ui.update { if (it.phase is SpeakPhase.Speaking) it.copy(phase = SpeakPhase.Idle) else it }
@@ -215,6 +235,90 @@ class SpeakViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _ui.update { it.copy(message = "Could not prepare the clip for sharing.") }
+            }
+        }
+    }
+
+    /** Keeps the finished Speak as a clip; failing to keep it does not fail the Speak. */
+    private suspend fun keep(text: String, engine: String) {
+        val pcm = synth.lastOutput() ?: return
+        try {
+            clips.add(voiceId, text, engine, pcm)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _ui.update { it.copy(message = "Could not keep this clip to play again.") }
+        }
+    }
+
+    /** Plays clip [id] again (no generation); tapping the playing clip stops it. */
+    fun playClip(id: String) {
+        if (_ui.value.playingClip == id) {
+            stopClip()
+            return
+        }
+        if (_ui.value.phase is SpeakPhase.Speaking) return
+        stopClip()
+        _ui.update { it.copy(playingClip = id) }
+        clipJob = viewModelScope.launch {
+            try {
+                val pcm = clips.load(voiceId, id)
+                keepAlive.hold(Work.PLAYING, "Playing a clip", _ui.value.voice?.name)
+                playback.play(pcm.samples, pcm.sampleRate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = "Could not play this clip.") }
+            } finally {
+                // Another clip tapped right after owns the notice and the highlight now.
+                if (clipJob == null || clipJob === coroutineContext[Job]) {
+                    keepAlive.release(Work.PLAYING)
+                    _ui.update { if (it.playingClip == id) it.copy(playingClip = null) else it }
+                    clipJob = null
+                }
+            }
+        }
+    }
+
+    fun stopClip() {
+        clipJob?.cancel()
+        clipJob = null
+        keepAlive.release(Work.PLAYING)
+        _ui.update { it.copy(playingClip = null) }
+    }
+
+    fun saveClip(id: String) = viewModelScope.launch {
+        try {
+            val pcm = clips.load(voiceId, id)
+            val saved = store.save(pcm.samples, pcm.sampleRate)
+            _ui.update { it.copy(info = "Saved to ${saved.location}", message = null) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _ui.update { it.copy(message = "Could not save the clip.") }
+        }
+    }
+
+    fun shareClip(id: String) = viewModelScope.launch {
+        try {
+            val pcm = clips.load(voiceId, id)
+            shareChannel.send(store.shareCopy(pcm.samples, pcm.sampleRate).uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _ui.update { it.copy(message = "Could not prepare the clip for sharing.") }
+        }
+    }
+
+    fun deleteClip(id: String) {
+        if (_ui.value.playingClip == id) stopClip()
+        viewModelScope.launch {
+            try {
+                clips.delete(voiceId, id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = "Could not delete the clip.") }
             }
         }
     }

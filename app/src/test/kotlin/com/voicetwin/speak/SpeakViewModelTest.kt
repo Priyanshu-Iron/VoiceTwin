@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -87,7 +89,36 @@ class SpeakViewModelTest {
     private val store = FakeStore()
     private var nowMs = 0L
     private val keepAlive = FakeKeepAlive()
-    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner(), store, SpeakClock { nowMs }, keepAlive)
+
+    private class FakeClips : ClipLibrary {
+        val all = MutableStateFlow<Map<String, List<Pair<Clip, Pcm>>>>(emptyMap())
+        var failAdd = false
+        override fun clips(voiceId: String) = all.map { m -> m[voiceId].orEmpty().map { it.first } }
+        override suspend fun add(voiceId: String, text: String, engine: String, pcm: Pcm): Clip {
+            if (failAdd) throw java.io.IOException("disk full")
+            val c = Clip("${all.value[voiceId].orEmpty().size}-0000abcd", text, engine, pcm.samples.size * 1000L / pcm.sampleRate, 0)
+            all.update { m -> m + (voiceId to listOf(c to pcm) + m[voiceId].orEmpty()) }
+            return c
+        }
+        override suspend fun load(voiceId: String, clipId: String) = all.value.getValue(voiceId).first { it.first.id == clipId }.second
+        override suspend fun delete(voiceId: String, clipId: String) = all.update { m -> m + (voiceId to m[voiceId].orEmpty().filter { it.first.id != clipId }) }
+    }
+
+    /** Plays until cancelled. */
+    private class FakePlayback : ClipPlayback {
+        var playing = 0
+        val played = mutableListOf<Int>()
+        override suspend fun play(samples: FloatArray, sampleRate: Int) {
+            played += samples.size; playing++
+            try { awaitCancellation() } finally { playing-- }
+        }
+    }
+
+    private val clips = FakeClips()
+    private val playback = FakePlayback()
+    private fun vm(id: String = "v1") = SpeakViewModel(
+        SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner(), store, SpeakClock { nowMs }, keepAlive, clips, playback,
+    )
 
     @Test
     fun speak_devanagari_usesHi_balanced8() = runTest(main) {
@@ -481,5 +512,114 @@ class SpeakViewModelTest {
         vm.speak(); advanceUntilIdle()
         assertEquals(Work.SPEAKING, keepAlive.current?.work)
         vm.cancel(); advanceUntilIdle()
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.spokenClip(vm: SpeakViewModel, text: String = "आज मौसम अच्छा है।"): Clip {
+        vm.setText(text)
+        synth.output = Pcm(FloatArray(4800), 24000)
+        vm.speak(); advanceUntilIdle()
+        return vm.ui.value.clips.first()
+    }
+
+    @Test
+    fun finishedSpeak_isKeptAsAClip() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        val c = spokenClip(vm)
+        assertEquals("आज मौसम अच्छा है।", c.text)
+        assertEquals("DhVaani", c.engine)
+        assertEquals(200L, c.durationMs)
+        assertEquals(SpeakPhase.Idle, vm.ui.value.phase)
+    }
+
+    @Test
+    fun mixedSpeak_namesBothEngines() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        assertEquals("DhVaani + ZipVoice", spokenClip(vm, "नमस्ते। How are you?").engine)
+    }
+
+    @Test
+    fun stoppedSpeak_isNotKept() = runTest(main) {
+        synth.events = { flow { emit(SpeakEvent.Sentence(0, 2)); awaitCancellation() } }
+        synth.output = Pcm(FloatArray(4800), 24000)
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("One. Two.")
+        vm.speak(); advanceUntilIdle()
+        vm.cancel(); advanceUntilIdle()
+        assertTrue(vm.ui.value.clips.isEmpty())
+        assertTrue(vm.ui.value.canSave)
+    }
+
+    @Test
+    fun playClip_replaysWithoutGenerating_andTappingAgainStops() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        val c = spokenClip(vm)
+        vm.playClip(c.id); advanceUntilIdle()
+        assertEquals(1, synth.calls.size)
+        assertEquals(listOf(4800), playback.played)
+        assertEquals(c.id, vm.ui.value.playingClip)
+        assertEquals(Work.PLAYING, keepAlive.current?.work)
+        vm.playClip(c.id); advanceUntilIdle()
+        assertEquals(0, playback.playing)
+        assertEquals(null, vm.ui.value.playingClip)
+        assertEquals(null, keepAlive.current)
+    }
+
+    @Test
+    fun anotherClip_replacesThePlayingOne() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        val a = spokenClip(vm, "Hello.")
+        val b = spokenClip(vm, "Bye.")
+        vm.playClip(a.id); advanceUntilIdle()
+        vm.playClip(b.id); advanceUntilIdle()
+        assertEquals(1, playback.playing)
+        assertEquals(b.id, vm.ui.value.playingClip)
+        assertEquals(Work.PLAYING, keepAlive.current?.work)
+        vm.stopClip(); advanceUntilIdle()
+    }
+
+    @Test
+    fun speaking_stopsAPlayingClip_andStopOnTheNotificationStopsAClip() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        val c = spokenClip(vm)
+        vm.playClip(c.id); advanceUntilIdle()
+        vm.speak(); advanceUntilIdle()
+        assertEquals(0, playback.playing)
+        vm.playClip(c.id); advanceUntilIdle()
+        keepAlive.stop(); advanceUntilIdle()
+        assertEquals(0, playback.playing)
+        assertEquals(null, vm.ui.value.playingClip)
+    }
+
+    @Test
+    fun deleteClip_stopsItAndRemovesIt() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        val c = spokenClip(vm)
+        vm.playClip(c.id); advanceUntilIdle()
+        vm.deleteClip(c.id); advanceUntilIdle()
+        assertEquals(0, playback.playing)
+        assertTrue(vm.ui.value.clips.isEmpty())
+    }
+
+    @Test
+    fun saveAndShareClip_useTheKeptAudio() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        val c = spokenClip(vm)
+        synth.output = null
+        vm.saveClip(c.id); advanceUntilIdle()
+        assertEquals(listOf(4800), store.saved)
+        val uri = async { vm.shares.first() }
+        vm.shareClip(c.id); advanceUntilIdle()
+        assertEquals("content://share/2", uri.await())
+    }
+
+    @Test
+    fun keepingFails_speakStillSucceeds_withANote() = runTest(main) {
+        clips.failAdd = true
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        synth.output = Pcm(FloatArray(4800), 24000)
+        vm.speak(); advanceUntilIdle()
+        assertEquals(SpeakPhase.Idle, vm.ui.value.phase)
+        assertEquals("Could not keep this clip to play again.", vm.ui.value.message)
     }
 }

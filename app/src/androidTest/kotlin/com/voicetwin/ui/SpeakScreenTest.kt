@@ -24,6 +24,9 @@ import com.voicetwin.speak.StepsPreset
 import com.voicetwin.ui.theme.VoiceTwinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import com.voicetwin.speak.Clip
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertTextEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -45,6 +48,10 @@ class SpeakScreenTest {
         override fun save() { log += "save" }
         override fun share() { log += "share" }
         override fun setHighQuality(on: Boolean) { log += "hq:$on" }
+        override fun playClip(id: String) { log += "play:$id" }
+        override fun saveClip(id: String) { log += "save:$id" }
+        override fun shareClip(id: String) { log += "share:$id" }
+        override fun deleteClip(id: String) { log += "delete:$id" }
     }
 
     private fun show(ui: SpeakUi, a: SpeakActions = Recorder()) = rule.setContent { VoiceTwinTheme { SpeakContent(ui, a) } }
@@ -159,5 +166,27 @@ class SpeakScreenTest {
         show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = ""))
         rule.onNodeWithTag("stage").assertIsDisplayed()
         rule.onNodeWithText("Priya").assertIsDisplayed()
+    }
+
+    @Test
+    fun clips_listNewestFirst_andPlayReadsStopWhilePlaying() {
+        val a = Recorder()
+        val clips = listOf(Clip("2-0000abcd", "Bye for now.", "ZipVoice", 1200, 2_000), Clip("1-0000abcd", "आज मौसम अच्छा है।", "DhVaani", 2400, 1_000))
+        var playing by mutableStateOf<String?>(null)
+        rule.setContent { VoiceTwinTheme { SpeakContent(SpeakUi(voice = voice, phase = SpeakPhase.Idle, clips = clips, playingClip = playing), a) } }
+        rule.onNodeWithTag("clips").performScrollTo()
+        rule.onNodeWithText("आज मौसम अच्छा है।").assertExists()
+        rule.onNodeWithTag("playClip:1-0000abcd").performScrollTo().assertTextEquals("Play").performClick()
+        rule.onNodeWithTag("saveClip:1-0000abcd").performClick()
+        rule.onNodeWithTag("deleteClip:2-0000abcd").performScrollTo().performClick()
+        assertEquals(listOf("play:1-0000abcd", "save:1-0000abcd", "delete:2-0000abcd"), a.log)
+        playing = "1-0000abcd"
+        rule.onNodeWithTag("playClip:1-0000abcd").assertTextEquals("Stop")
+    }
+
+    @Test
+    fun noClips_noList() {
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle))
+        rule.onNodeWithTag("clips").assertDoesNotExist()
     }
 }

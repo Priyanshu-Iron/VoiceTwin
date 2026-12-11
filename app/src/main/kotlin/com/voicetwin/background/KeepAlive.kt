@@ -3,7 +3,7 @@ package com.voicetwin.background
 import kotlinx.coroutines.flow.Flow
 
 /** Long work that should keep going while the user is in another app. */
-enum class Work { SPEAKING, CHECKING_TAKE }
+enum class Work { SPEAKING, PLAYING, CHECKING_TAKE }
 
 /**
  * Keeps VoiceTwin running while [Work] is under way with the app in the background: a foreground
@@ -17,6 +17,6 @@ interface KeepAlive {
     /** Ends the notice for [work], if it is the current one. */
     fun release(work: Work)
 
-    /** Emits when the user taps Stop on the speaking notification. */
+    /** Emits when the user taps Stop on the speaking or playing notification. */
     val stopRequests: Flow<Unit>
 }

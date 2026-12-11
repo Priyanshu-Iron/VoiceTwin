@@ -35,10 +35,11 @@ class ForegroundKeepAlive @Inject constructor(@ApplicationContext private val co
 
     override fun release(work: Work) = _current.update { if (it?.work == work) null else it }
 
-    /** Stop tapped on the speaking notification. */
+    /** Stop tapped on the speaking or playing notification. */
     fun requestStop() {
         stops.tryEmit(Unit)
         release(Work.SPEAKING)
+        release(Work.PLAYING)
     }
 
     private fun startService() {

@@ -62,4 +62,12 @@ object EngineModule {
 
     @Provides
     fun speakClock(): SpeakClock = SpeakClock { android.os.SystemClock.elapsedRealtime() }
+
+    /** Clips live inside each voice's folder (same root as VoicesModule), so they go with the voice. */
+    @Provides @Singleton
+    fun clipLibrary(@dagger.hilt.android.qualifiers.ApplicationContext ctx: android.content.Context): ClipLibrary =
+        FileClipLibrary(java.io.File(ctx.filesDir, "voices"))
+
+    @Provides
+    fun clipPlayback(player: com.voicetwin.audio.ClipPlayer): ClipPlayback = ClipPlayback(player::play)
 }

@@ -43,6 +43,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import java.util.Locale
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.runtime.key
+import androidx.compose.ui.text.style.TextOverflow
+import com.voicetwin.ui.theme.Twin
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -66,6 +77,10 @@ interface SpeakActions {
     fun save()
     fun share()
     fun setHighQuality(on: Boolean)
+    fun playClip(id: String)
+    fun saveClip(id: String)
+    fun shareClip(id: String)
+    fun deleteClip(id: String)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,6 +125,10 @@ fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel 
             override fun save() = vm.save()
             override fun share() = vm.share()
             override fun setHighQuality(on: Boolean) = vm.setHighQuality(on)
+            override fun playClip(id: String) = vm.playClip(id)
+            override fun saveClip(id: String) { vm.saveClip(id) }
+            override fun shareClip(id: String) { vm.shareClip(id) }
+            override fun deleteClip(id: String) = vm.deleteClip(id)
         }
     }
     Scaffold(
@@ -193,6 +212,7 @@ fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
                             }
                         }
                     }
+                    if (ui.clips.isNotEmpty()) Clips(ui.clips, ui.playingClip, a)
                     Controls(ui, a)
                 }
                 }
@@ -202,6 +222,40 @@ fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/** Finished Speaks, newest first: play again without generating, or save, share, delete. */
+@Composable
+private fun Clips(clips: List<Clip>, playing: String?, a: SpeakActions) {
+    val time = remember { DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault()) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("clips")) {
+        Text("Your clips", style = MaterialTheme.typography.titleMedium)
+        clips.forEach { c ->
+            key(c.id) {
+                val now = playing == c.id
+                val accent = if (c.engine.startsWith("ZipVoice")) Twin.Lagoon else Twin.Marigold
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp)).background(Twin.Deck).testTag("clip:${c.id}"),
+                ) {
+                    Box(Modifier.width(4.dp).fillMaxHeight().background(if (now) accent else accent.copy(alpha = 0.45f)))
+                    Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(c.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${c.engine}, ${String.format(Locale.US, "%.1f", c.durationMs / 1000.0)} s, ${time.format(Instant.ofEpochMilli(c.createdAt).atZone(ZoneId.systemDefault()))}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Twin.Mist,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FilledTonalButton({ a.playClip(c.id) }, Modifier.testTag("playClip:${c.id}")) { Text(if (now) "Stop" else "Play") }
+                            TextButton({ a.saveClip(c.id) }, Modifier.testTag("saveClip:${c.id}")) { Text("Save") }
+                            TextButton({ a.shareClip(c.id) }, Modifier.testTag("shareClip:${c.id}")) { Text("Share") }
+                            TextButton({ a.deleteClip(c.id) }, Modifier.testTag("deleteClip:${c.id}")) { Text("Delete", color = Twin.Mist) }
+                        }
+                    }
+                }
             }
         }
     }
