@@ -96,4 +96,14 @@ class CreateVoiceScreenTest {
         rule.onNodeWithTag("openSettings").performClick()
         assertEquals(listOf("settings"), rec.calls)
     }
+
+    @Test
+    fun ready_andRecording_showTheSentencesToRead() {
+        val prompts = listOf("आज सुबह मैंने गरम चाय के साथ नाश्ता किया।", "मेरे घर के पास एक छोटा सा बगीचा है।")
+        var state by mutableStateOf<CreateVoiceState>(CreateVoiceState.Ready(Lang.HI, sentence, prompts))
+        rule.setContent { VoiceTwinTheme { CreateVoiceContent(state, false, Rec()) } }
+        prompts.forEach { rule.onNodeWithText(it).assertExists() }
+        state = CreateVoiceState.Recording(Lang.HI, sentence, -20f, 2000, prompts)
+        prompts.forEach { rule.onNodeWithText(it).assertExists() }
+    }
 }

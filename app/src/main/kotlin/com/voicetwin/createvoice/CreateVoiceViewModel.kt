@@ -21,8 +21,9 @@ import kotlinx.coroutines.launch
 sealed interface CreateVoiceState {
     data object Checking : CreateVoiceState
     data class MissingModels(val packIds: List<String>) : CreateVoiceState
-    data class Ready(val lang: Lang, val sentence: String) : CreateVoiceState
-    data class Recording(val lang: Lang, val sentence: String, val dbfs: Float, val elapsedMs: Long) : CreateVoiceState
+    /** [prompts]: everyday sentences to read after the consent [sentence]. */
+    data class Ready(val lang: Lang, val sentence: String, val prompts: List<String> = emptyList()) : CreateVoiceState
+    data class Recording(val lang: Lang, val sentence: String, val dbfs: Float, val elapsedMs: Long, val prompts: List<String> = emptyList()) : CreateVoiceState
     data class Processing(val lang: Lang) : CreateVoiceState
     data class Rejected(val lang: Lang, val sentence: String, val reasons: List<RejectReason>, val transcript: String?) : CreateVoiceState
     data class Review(val lang: Lang, val refText: String, val transcript: String, val consentCer: Float, val speakerSim: Float?) : CreateVoiceState
@@ -63,12 +64,12 @@ class CreateVoiceViewModel @Inject constructor(
     fun start() {
         val s = _state.value as? CreateVoiceState.Ready ?: return
         stopFlag = MutableStateFlow(false)
-        _state.value = CreateVoiceState.Recording(s.lang, s.sentence, -90f, 0)
+        _state.value = CreateVoiceState.Recording(s.lang, s.sentence, -90f, 0, s.prompts)
         recordJob = viewModelScope.launch {
             try {
                 recorder.record(MAX_MS, stopFlag).collect { ev ->
                     when (ev) {
-                        is RecorderEvent.Level -> _state.value = CreateVoiceState.Recording(s.lang, s.sentence, ev.dbfs, ev.elapsedMs)
+                        is RecorderEvent.Level -> _state.value = CreateVoiceState.Recording(s.lang, s.sentence, ev.dbfs, ev.elapsedMs, s.prompts)
                         is RecorderEvent.Finished -> process(s.lang, s.sentence, ev.samples48k)
                     }
                 }
@@ -85,7 +86,7 @@ class CreateVoiceViewModel @Inject constructor(
         val s = _state.value as? CreateVoiceState.Recording ?: return
         recordJob?.cancel()
         recordJob = null
-        _state.value = CreateVoiceState.Ready(s.lang, s.sentence)
+        _state.value = CreateVoiceState.Ready(s.lang, s.sentence, s.prompts)
     }
 
     fun retry() {
@@ -167,7 +168,9 @@ class CreateVoiceViewModel @Inject constructor(
     private fun ready(lang: Lang): CreateVoiceState.Ready {
         val sentence = pool.pick(lang, Random.Default, exclude = used)
         used += sentence
-        return CreateVoiceState.Ready(lang, sentence)
+        val prompts = ReadingPrompts.pick(lang, Random.Default, exclude = used)
+        used += prompts
+        return CreateVoiceState.Ready(lang, sentence, prompts)
     }
 
     /** Same take with the user-confirmed text; the engine prompt cut stays (its text is re-aligned on save). */

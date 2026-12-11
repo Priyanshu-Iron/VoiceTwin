@@ -145,11 +145,11 @@ class CreateVoiceViewModelTest {
     @Test
     fun backgroundDuringRecording_discardsTake() = runTest(main) {
         val vm = vm(Recorder(hang = true) { raw() })
-        val sentence = (vm.state.value as CreateVoiceState.Ready).sentence
+        val ready = vm.state.value as CreateVoiceState.Ready
         vm.start(); advanceUntilIdle()
         assertTrue(vm.state.value is CreateVoiceState.Recording)
         vm.cancelRecording(); advanceUntilIdle()
-        assertEquals(CreateVoiceState.Ready(Lang.HI, sentence), vm.state.value)
+        assertEquals(ready, vm.state.value)
         assertEquals(0, asr.calls)
     }
 
@@ -188,5 +188,27 @@ class CreateVoiceViewModelTest {
         env.saveError = null
         vm.retry(); advanceUntilIdle()
         assertEquals(CreateVoiceState.Naming("A"), vm.state.value)
+    }
+
+    @Test
+    fun ready_showsTwoPromptsToRead_inTheTakesLanguage_keptWhileRecording() = runTest(main) {
+        val vm = vm(Recorder(hang = true) { raw() })
+        val ready = vm.state.value as CreateVoiceState.Ready
+        assertEquals(2, ready.prompts.size)
+        assertTrue(ReadingPrompts.HI.containsAll(ready.prompts))
+        vm.start(); advanceUntilIdle()
+        assertEquals(ready.prompts, (vm.state.value as CreateVoiceState.Recording).prompts)
+        vm.cancelRecording(); advanceUntilIdle()
+        assertEquals(ready.prompts, (vm.state.value as CreateVoiceState.Ready).prompts)
+    }
+
+    @Test
+    fun englishTake_getsEnglishPrompts() = runTest(main) {
+        val vm = vm()
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        vm.accept(); advanceUntilIdle()
+        val ready = vm.state.value as CreateVoiceState.Ready
+        assertEquals(Lang.EN, ready.lang)
+        assertTrue(ReadingPrompts.EN.containsAll(ready.prompts))
     }
 }

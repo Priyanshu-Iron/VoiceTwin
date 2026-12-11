@@ -168,12 +168,8 @@ fun CreateVoiceContent(state: CreateVoiceState, micDenied: Boolean, actions: Cre
             }
             is CreateVoiceState.Ready -> {
                 LiveOrb(Modifier.fillMaxWidth().height(190.dp), color = Twin.of(state.lang), spinning = false)
-                Text("Read this out loud first", style = MaterialTheme.typography.labelLarge, color = Twin.Mist)
-                SentenceBlock(state.sentence, state.lang)
-                Text(
-                    "Then keep talking naturally in ${state.lang.label()}: 6 to 12 seconds in total, somewhere quiet.",
-                    color = Twin.Mist,
-                )
+                Text("Read these out loud, in order, somewhere quiet", style = MaterialTheme.typography.labelLarge, color = Twin.Mist)
+                Script(state.sentence, state.prompts, state.lang)
                 if (micDenied) {
                     Text(
                         "VoiceTwin needs the microphone to record your voice. The recording stays on this phone.",
@@ -201,7 +197,7 @@ fun CreateVoiceContent(state: CreateVoiceState, micDenied: Boolean, actions: Cre
                     else "Stop whenever you like. It stops by itself at ${CreateVoiceViewModel.MAX_MS / 1000} s.",
                     color = Twin.Mist,
                 )
-                SentenceBlock(state.sentence, state.lang)
+                Script(state.sentence, state.prompts, state.lang)
                 BigButton("Stop", actions::stop, Modifier.testTag("stopRecording"), enabled = state.elapsedMs >= CreateVoiceViewModel.MIN_MS)
             }
             is CreateVoiceState.Processing -> {
@@ -275,6 +271,23 @@ private fun Steps(current: Lang?) {
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
+        }
+    }
+}
+
+/** What to read: the consent sentence (it must come first), then the everyday prompts. */
+@Composable
+private fun Script(consent: String, prompts: List<String>, lang: Lang) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SentenceBlock(consent, lang)
+        prompts.forEach { p ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Twin.of(lang).copy(alpha = 0.4f)))
+                Text(p, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 14.dp))
+            }
+        }
+        if (prompts.isEmpty()) {
+            Text("Then keep talking naturally in ${lang.label()}: 6 to 12 seconds in total.", color = Twin.Mist)
         }
     }
 }
