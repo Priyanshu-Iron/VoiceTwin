@@ -1,36 +1,76 @@
+<div align="center">
+
+<img src="docs/screenshots/logo.png" width="140" alt="VoiceTwin orb">
+
 # VoiceTwin
 
-VoiceTwin is an offline Android voice-cloning app for **Hindi, English and Hinglish**.
+**Your voice in Hindi, English and Hinglish — cloned and spoken entirely on your phone.**
 
-A person reads a short consent sentence and a few natural sentences in each language (about 8 s per take). After that, VoiceTwin speaks any typed text in their voice, sentence by sentence. All inference runs **on the phone**; the network is used only for the one-time model download.
+![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
+![Min SDK](https://img.shields.io/badge/minSdk-26-informational)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
+![ONNX Runtime](https://img.shields.io/badge/inference-on--device-005CED?logo=onnx&logoColor=white)
+![Offline](https://img.shields.io/badge/network-models%20only-success)
+![Use](https://img.shields.io/badge/use-non--commercial-orange)
 
-Safety is part of the design:
-- Cloning needs the consent sentence to be read live.
-- The second take must match the speaker of the first.
-- Every generated sample carries an inaudible **AudioSeal watermark**, and the app has a detector screen.
+[Features](#features) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Performance](#performance) · [Privacy & safety](#privacy--safety) · [Licences](#model-licences)
 
-The target phone is the Moto Edge 70 (Snapdragon 7 Gen 4, 8 GB). The app runs on it; the screenshots below are from that phone.
+</div>
+
+---
+
+VoiceTwin is an offline Android voice-cloning app. You read a short consent sentence and a few natural sentences in each language (about 8 s per take). From then on, VoiceTwin speaks any text you type in your voice, sentence by sentence.
+
+All inference runs **on the phone**. The network is used only for the one-time model download.
+
+<div align="center">
 
 | Home | My voices | Create voice | Speak | Models |
 |:---:|:---:|:---:|:---:|:---:|
 | <img src="docs/screenshots/home.png" width="160" alt="Home screen"> | <img src="docs/screenshots/voices.png" width="160" alt="My voices"> | <img src="docs/screenshots/create.png" width="160" alt="Create voice, Hindi take"> | <img src="docs/screenshots/speak.png" width="160" alt="Speak screen with a saved clip"> | <img src="docs/screenshots/models.png" width="160" alt="Models screen"> |
 
-- **Design:** [docs/superpowers/specs/2026-12-10-voicetwin-design.md](docs/superpowers/specs/2026-12-10-voicetwin-design.md).
-- **Original brief:** [docs/original-brief.md](docs/original-brief.md).
-- **Per-phase plans:** [docs/superpowers/plans/](docs/superpowers/plans/).
+<sub>Screenshots from a Moto Edge 70 (Snapdragon 7 Gen 4, 8 GB), the target phone.</sub>
 
-## What the app does
+</div>
+
+## Highlights
+
+- 🗣️ **Three ways to speak:** Hindi, English and mixed Hinglish in one sentence, each routed to the right engine.
+- 📱 **Fully on-device:** no cloud, no account, no upload of audio or text.
+- ✅ **Consent built in:** a voice is created only after the consent sentence is read live, and both takes come from the same speaker.
+- 🔏 **Watermarked output:** every generated sample carries an inaudible **AudioSeal** watermark, and the app ships its own detector.
+- 🔊 **System-wide TTS:** other Android apps can speak with your cloned voice.
+
+## Features
 
 | Screen | What it does |
 |---|---|
-| **Set up models** | Downloads the open packs (SHA-256 verified, resumable). Imports the gated packs you build yourself (below). Shows sizes and licences. |
+| **Set up models** | Downloads the open packs (SHA-256 verified, resumable). Imports the gated packs you build yourself ([see below](#2-models)). Shows sizes and licences. |
 | **Create voice** | Records a Hindi take and an English take. Each take goes through quality gates (level, clipping, SNR, speech length), a consent check (ASR vs the shown sentence), and a speaker check between the two takes. A 3–6 s engine prompt is cut automatically. |
 | **Speak** | Takes typed Hindi, English or Hinglish, split into sentences and routed to the right engine. Playback streams as each sentence is ready. Has Fast / Balanced / Quality presets, speed, and a **High quality Hindi (slow)** switch (IndicF5). Output can be saved to Music/VoiceTwin or shared; it is watermarked and labelled `AI-generated`. |
 | **Check a recording** | Picks any audio file (WAV, M4A/AAC…) and reports whether it carries VoiceTwin's watermark. |
 | **Benchmarks** | Runs every engine and preset with one of your voices. Measures cold load, time to first audio, RTF, peak RAM and speaker similarity. Exports CSV and JSON. |
 | **System TTS** | On *My voices*, use **Use for system TTS**, then pick VoiceTwin in Android's text-to-speech settings. Other apps can then speak with that voice (Hindi 8 steps, English 4), still watermarked. |
 
-## Modules
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Enrol["Create voice"]
+        R[Record take] --> Q[Quality gates] --> C[Consent check<br/>Omnilingual ASR] --> S[Speaker check<br/>WeSpeaker] --> P[3–6 s prompt]
+    end
+    subgraph Speak["Speak"]
+        T[Typed text] --> SP[Script detection<br/>+ sentence split]
+        SP -->|English| ZV[ZipVoice-EN]
+        SP -->|Hindi| DV[DhVaani-HI]
+        SP -->|Hindi, high quality| IF[IndicF5]
+        ZV & DV & IF --> V[Vocos vocoder] --> W[AudioSeal<br/>watermark] --> O[Stream / save / share]
+    end
+    P --> ZV & DV & IF
+```
+
+### Architecture
 
 | Module | Role |
 |---|---|
@@ -48,9 +88,14 @@ The target phone is the Moto Edge 70 (Snapdragon 7 Gen 4, 8 GB). The app runs on
 | `bench` | Benchmark runner and CSV/JSON report (pure Kotlin) |
 | `tools/` | Python scripts that run on the PC: fetch, export, pack, test vectors, desktop evaluation |
 
-## Setup (Windows, command line)
+**Further reading:** [design spec](docs/superpowers/specs/2026-12-10-voicetwin-design.md) · [original brief](docs/original-brief.md) · [per-phase plans](docs/superpowers/plans/)
 
-[docs/dev-setup.md](docs/dev-setup.md) has the exact commands: JDK 17 (Temurin), the Android SDK without Android Studio, the `vt_api36` emulator, the Python venv, and the vendored sherpa-onnx AAR. In short:
+## Getting started
+
+> [!NOTE]
+> The commands below are for Windows from the command line. [docs/dev-setup.md](docs/dev-setup.md) has the exact steps: JDK 17 (Temurin), the Android SDK without Android Studio, the `vt_api36` emulator, the Python venv, and the vendored sherpa-onnx AAR.
+
+### 1. Set up and build
 
 ```powershell
 python -m venv tools\.venv
@@ -58,19 +103,24 @@ tools\.venv\Scripts\python.exe -m pip install -r tools\requirements.txt
 tools\.venv\Scripts\python.exe -I tools\fetch_sherpa_aar.py       # once, before the first Gradle build
 ```
 
-### Build and install
-
 ```bash
 ./gradlew :app:assembleDebug              # debug APK (arm64-v8a + x86_64)
 ./gradlew :app:installDebug               # onto the connected phone or emulator
 ./gradlew :app:assembleRelease            # arm64-only, shrunk with R8 (~66 MB), signed if a key exists
 ```
 
-**Release signing.** The release key lives in `keystore/` (git-ignored): `voicetwin-release.jks` plus `keystore.properties` with its passwords. Back both up somewhere safe. An app signed with a different key can't update this one, and Android won't install a release build over the debug build either. To move from the debug build, uninstall it first, which deletes its voices and imported models. Without `keystore/`, the release APK comes out unsigned.
+<details>
+<summary><b>Release signing</b></summary>
+
+<br>
+
+The release key lives in `keystore/` (git-ignored): `voicetwin-release.jks` plus `keystore.properties` with its passwords. Back both up somewhere safe. An app signed with a different key can't update this one, and Android won't install a release build over the debug build either. To move from the debug build, uninstall it first, which deletes its voices and imported models. Without `keystore/`, the release APK comes out unsigned.
 
 `-PreleaseAbi=x86_64` builds the same release for the emulator, to check that R8 didn't strip anything the app needs. The native engines find their Java classes by name, so `app/proguard-rules.pro` keeps sherpa-onnx and onnxruntime whole.
 
-### Models
+</details>
+
+### 2. Models
 
 The open packs (ZipVoice-EN, Vocos, Omnilingual ASR, Silero VAD, WeSpeaker, AudioSeal) are downloaded inside the app from **Set up models**.
 
@@ -91,9 +141,10 @@ The two Hindi cloning models are **gated** on Hugging Face and are never redistr
    The manifest pins the SHA-256 of this export, made with the versions in `requirements-export.txt`. Other torch/onnx versions may produce different bytes, and the import will refuse them (see [docs/spikes/2026-12-p6-indicf5.md](docs/spikes/2026-12-p6-indicf5.md)).
 4. Copy the zip to the phone and import it: **Set up models → Import…** on that row. The app checks every file's hash again.
 
-Never share these zips: the weights are licensed to you only.
+> [!WARNING]
+> Never share these zips: the weights are licensed to you only.
 
-### Tests
+### 3. Tests
 
 ```bash
 ./gradlew test                                    # JVM unit tests, all modules
@@ -108,6 +159,68 @@ ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
 - **Full benchmark on a device:** add `-Pandroid.testInstrumentationRunnerArguments.class=com.voicetwin.bench.BenchRealTest#fullDefaults_toLogcat -Pandroid.testInstrumentationRunnerArguments.bench=full`, then `adb logcat -d -s VoiceTwinBench:I`.
 
 Hindi test audio comes from Google FLEURS `hi_IN` (CC-BY-4.0, `tools/fetch_fleurs_hi.py`). The English clips come from sherpa-onnx's test set. Your own recordings go in `tools/spike/ref/`, which is git-ignored.
+
+## Privacy & safety
+
+| | |
+|---|---|
+| 🌐 **Offline** | No analytics, no crash reporting, no audio or text upload. The only network calls are model downloads over HTTPS (cleartext is disabled). |
+| 📝 **Logs** | Never contain transcripts, typed text or audio. |
+| ✅ **Consent** | A voice is saved only after both takes pass the live consent sentence check (ASR CER below the threshold) and the second take matches the first speaker. |
+| 🔏 **Watermark** | Every generated chunk is watermarked with AudioSeal, carrying the 16-bit message `0xA5C3`. This covers Speak, Save, Share and system TTS. The watermark survives PCM16 WAV, trimming and AAC re-encoding (measured p ≥ 0.98). A missing watermark does **not** prove a recording is real. |
+| 🏷️ **Labelling** | Saved files are named `VoiceTwin_<time>_AI-generated.wav` and carry an `AI-generated voice (VoiceTwin)` WAV comment. |
+| 🔒 **Storage** | Voice recordings stay in the app's private storage and are deleted with the voice. |
+
+## Performance
+
+> [!IMPORTANT]
+> Emulator numbers are not representative of a phone. The `vt_api36` emulator runs x86_64 on a desktop i7 with 2.5 GB of RAM. The phone rows are from the Moto Edge 70.
+
+**On the Moto Edge 70**
+
+| What | Result |
+|---|---|
+| Benchmark: EN 4 steps / DhVaani 8 / IndicF5 16 (full 9.8 s Hindi ref, 4 threads) | RTF 1.35 / 7.9 / 41.8; first audio 3.6 s / 15.1 s / 75.8 s; peak RSS 0.77–1.34 GB ([docs/bench/](docs/bench/README.md)) |
+| Voice match, the user's own voice (WeSpeaker cosine) | A clip from the re-recorded voice: 0.79–0.80 against the user's Hindi recording. For scale: the user's own two recordings score 0.77–0.93 against each other; two other Hindi speakers score 0.18–0.38 |
+
+<details>
+<summary><b>Desktop and emulator measurements</b></summary>
+
+<br>
+
+| What | Where | Result |
+|---|---|---|
+| English, ZipVoice int8, 4 steps | desktop (P0) | RTF 0.57–0.92, CER 0.04–0.10, similarity 0.49–0.73 |
+| Hindi, DhVaani int8, 8 steps, 3–6 s prompt | desktop (P0) | RTF 1.9–3.1, CER ≤ 0.08, similarity 0.55–0.77 |
+| Hindi, IndicF5 int8, 16 steps | desktop (P6) | RTF 24, CER 0.030, similarity 0.758 |
+| AudioSeal round trip | emulator (P5) | p 0.9999 with message 0xA5C3; clean audio p 0.005; AAC re-encode p 0.98; residual SNR 25 dB |
+| Benchmark: EN 4 steps / DhVaani 8 / IndicF5 16 (full 9.8 s Hindi ref) | emulator (P7) | RTF 0.76 / 7.0 / 34; first audio 2.2 s / 12.4 s / 63 s; peak RSS 0.8–1.25 GB ([docs/bench/](docs/bench/README.md)) |
+| Engine warm-up while typing (EN, 4 steps) | emulator | first sentence 3.8 s cold, 1.9 s with the engine already loaded |
+| OmniVoice int4 (community ONNX), 16 steps: Hindi / English | desktop (P8) | CER 0.04\* / 0.000, similarity 0.70 / 0.73, RTF 12 / 5.5 (ZipVoice 4 steps: CER 0.08, RTF 0.67) |
+
+\*Excluding one judge output written in Urdu script.
+
+</details>
+
+The DhVaani vs IndicF5 comparison is in [docs/spikes/2026-12-p6-indicf5.md](docs/spikes/2026-12-p6-indicf5.md). The OmniVoice experiment, and why it is **not** in the app (no Hindi gain, about 8× slower English, an 0.8 GB pack, an extra codec licence), is in [docs/spikes/2026-12-p8-omnivoice.md](docs/spikes/2026-12-p8-omnivoice.md).
+
+## Known limitations
+
+- **IndicF5 is slow:** about 20× slower than real time, even on a desktop. It is an opt-in "High quality" switch and is not used for system TTS.
+- **Very short English sentences** ("Good morning.") clone worse than longer ones.
+- **System TTS** speaks with one chosen voice. It ignores pitch, and maps speech rate to 0.7–1.3×.
+- **Detector:** checked on WAV and AAC. MP3 and Opus re-encodes are still to be measured.
+- **Speed on the phone:** the Moto Edge 70 misses the early phone gate (English RTF 1.35 against a target below 1). The app deliberately runs speech on 2 threads with a thermal guard, after a 4-thread run reached SEVERE thermal status and drained the battery. It trades speed for a phone that stays cool.
+- **Release APK:** signed with a local key (see [Release signing](#1-set-up-and-build)). It can't be installed over the debug build.
+
+## Status on the Moto Edge 70
+
+- [x] Create Voice with real recordings
+- [x] Importing the DhVaani and IndicF5 packs
+- [x] Speaking with the user's voice
+- [x] Benchmark CSV ([docs/bench/](docs/bench/README.md))
+- [ ] First-audio times with the 2-thread setting, the 3–6 s prompt and engine warm-up (the benchmark above used 4 threads and the full 9.8 s take)
+- [ ] Detector checks on MP3/Opus files shared through messaging apps
 
 ## Model licences
 
@@ -124,50 +237,11 @@ Generated by `tools/licence_table.py` from the app manifest. The app shows the s
 | `spk-wespeaker` | Speaker check (WeSpeaker ResNet34) | [Unverified: WeSpeaker code is Apache-2.0; VoxCeleb-trained weights, check model card](https://github.com/wenet-e2e/wespeaker) | no | no | In-app download (27 MB on disk) |
 | `audioseal` | Watermark (AudioSeal 16-bit generator + detector) | [MIT (code and weights)](https://github.com/facebookresearch/audioseal) | no | no | In-app download (93 MB on disk) |
 
-Because of the non-commercial packs, VoiceTwin as a whole is **for non-commercial, educational use only**.
+> [!CAUTION]
+> Because of the non-commercial packs, VoiceTwin as a whole is **for non-commercial, educational use only**.
 
 The app bundles the **Mukta** typeface (Ek Type, [SIL OFL 1.1](https://github.com/google/fonts/blob/main/ofl/mukta/OFL.txt); licence text in `app/src/main/assets/licenses/mukta-OFL.txt`), chosen because one family covers Devanagari and Latin.
 
-## Privacy and safety
+## Acknowledgements
 
-- **Offline:** no analytics, no crash reporting, no audio or text upload. The only network calls are model downloads over HTTPS (cleartext is disabled).
-- **Logs:** never contain transcripts, typed text or audio.
-- **Consent:** a voice is saved only after both takes pass the live consent sentence check (ASR CER below the threshold) and the second take matches the first speaker.
-- **Watermark:** every generated chunk is watermarked with AudioSeal, carrying the 16-bit message `0xA5C3`. This covers Speak, Save, Share and system TTS. The watermark survives PCM16 WAV, trimming and AAC re-encoding (measured p ≥ 0.98). A missing watermark does **not** prove a recording is real.
-- **Labelling:** saved files are named `VoiceTwin_<time>_AI-generated.wav` and carry an `AI-generated voice (VoiceTwin)` WAV comment.
-- **Storage:** voice recordings stay in the app's private storage and are deleted with the voice.
-
-## Measured so far
-
-> **Emulator numbers are not representative of a phone.** The `vt_api36` emulator runs x86_64 on a desktop i7 with 2.5 GB of RAM. The phone rows are from the Moto Edge 70.
-
-| What | Where | Result |
-|---|---|---|
-| English, ZipVoice int8, 4 steps | desktop (P0) | RTF 0.57–0.92, CER 0.04–0.10, similarity 0.49–0.73 |
-| Hindi, DhVaani int8, 8 steps, 3–6 s prompt | desktop (P0) | RTF 1.9–3.1, CER ≤ 0.08, similarity 0.55–0.77 |
-| Hindi, IndicF5 int8, 16 steps | desktop (P6) | RTF 24, CER 0.030, similarity 0.758 |
-| AudioSeal round trip | emulator (P5) | p 0.9999 with message 0xA5C3; clean audio p 0.005; AAC re-encode p 0.98; residual SNR 25 dB |
-| Benchmark: EN 4 steps / DhVaani 8 / IndicF5 16 (full 9.8 s Hindi ref) | emulator (P7) | RTF 0.76 / 7.0 / 34; first audio 2.2 s / 12.4 s / 63 s; peak RSS 0.8–1.25 GB ([docs/bench/](docs/bench/README.md)) |
-| Benchmark: EN 4 steps / DhVaani 8 / IndicF5 16 (full 9.8 s Hindi ref, 4 threads) | Moto Edge 70 | RTF 1.35 / 7.9 / 41.8; first audio 3.6 s / 15.1 s / 75.8 s; peak RSS 0.77–1.34 GB ([docs/bench/](docs/bench/README.md)) |
-| Engine warm-up while typing (EN, 4 steps) | emulator | first sentence 3.8 s cold, 1.9 s with the engine already loaded |
-| Voice match, the user's own voice (WeSpeaker cosine) | Moto Edge 70 | a clip from the re-recorded voice: 0.79–0.80 against the user's Hindi recording. For scale: the user's own two recordings score 0.77–0.93 against each other; two other Hindi speakers score 0.18–0.38 |
-| OmniVoice int4 (community ONNX), 16 steps: Hindi / English | desktop (P8) | CER 0.04\* / 0.000, similarity 0.70 / 0.73, RTF 12 / 5.5 (ZipVoice 4 steps: CER 0.08, RTF 0.67) |
-
-The DhVaani vs IndicF5 comparison is in [docs/spikes/2026-12-p6-indicf5.md](docs/spikes/2026-12-p6-indicf5.md). The OmniVoice experiment, and why it is **not** in the app (no Hindi gain, about 8× slower English, an 0.8 GB pack, an extra codec licence), is in [docs/spikes/2026-12-p8-omnivoice.md](docs/spikes/2026-12-p8-omnivoice.md). \*Excluding one judge output written in Urdu script.
-
-## Known limitations
-
-- **IndicF5 is slow:** about 20× slower than real time, even on a desktop. It is an opt-in "High quality" switch and is not used for system TTS.
-- **Very short English sentences** ("Good morning.") clone worse than longer ones.
-- **System TTS** speaks with one chosen voice. It ignores pitch, and maps speech rate to 0.7–1.3×.
-- **Detector:** checked on WAV and AAC. MP3 and Opus re-encodes are still to be measured.
-- **Speed on the phone:** the Moto Edge 70 misses the early phone gate (English RTF 1.35 against a target below 1). The app deliberately runs speech on 2 threads with a thermal guard, after a 4-thread run reached SEVERE thermal status and drained the battery. It trades speed for a phone that stays cool.
-- **Release APK:** signed with a local key (see Build and install). It can't be installed over the debug build.
-
-## Done and still open on the Moto Edge 70
-
-Done: Create Voice with real recordings, importing the DhVaani and IndicF5 packs, speaking with the user's voice, and the benchmark CSV ([docs/bench/](docs/bench/README.md)).
-
-Still open:
-- First-audio times with the 2-thread setting, the 3–6 s prompt and engine warm-up. The benchmark above used 4 threads and the full 9.8 s take.
-- Detector checks on MP3/Opus files shared through messaging apps.
+VoiceTwin stands on open work from [k2-fsa / sherpa-onnx and ZipVoice](https://github.com/k2-fsa/sherpa-onnx), [ARTPARK-IISc DhVaani](https://huggingface.co/ARTPARK-IISc/DhVaani-0.5), [AI4Bharat IndicF5](https://huggingface.co/ai4bharat/IndicF5), [Vocos](https://huggingface.co/charactr/vocos-mel-24khz), [Meta Omnilingual ASR and AudioSeal](https://github.com/facebookresearch/audioseal), [Silero VAD](https://github.com/snakers4/silero-vad), [WeSpeaker](https://github.com/wenet-e2e/wespeaker) and [ONNX Runtime](https://onnxruntime.ai/).
