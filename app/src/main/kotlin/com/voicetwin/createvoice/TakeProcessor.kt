@@ -66,8 +66,8 @@ class TakeProcessor(
             if (sim != null && sim < SpeakerCheck.MIN_SIM) {
                 return@withContext TakeOutcome.Rejected(listOf(RejectReason.SPEAKER_MISMATCH), transcript, consent.cer, sim)
             }
-            // Engine prompt: a 3–6 s VAD-bounded slice (P0 finding), mapped from 16 kHz to ref24k indices.
-            val crop16 = PromptCrop.pick(segs, x16.size)
+            // Engine prompt: a 3–6 s slice (P0 finding), cut at a pause or the quietest moment, mapped to ref24k indices.
+            val crop16 = PromptCrop.cut(segs, x16)
             val promptRange = crop16?.let { c ->
                 val a = ((c.first - span.first) * 3 / 2).coerceIn(0, ref24k.size - 1)
                 val b = (((c.last + 1 - span.first) * 3 / 2).coerceAtMost(ref24k.size)) - 1

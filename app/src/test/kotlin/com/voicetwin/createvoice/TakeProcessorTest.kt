@@ -152,13 +152,15 @@ class TakeProcessorTest {
     }
 
     @Test
-    fun noFittingRun_promptNull() = runTest {
+    fun readWithoutPauses_stillGetsA3to6sPrompt() = runTest {
+        // One continuous 8 s VAD segment (someone reading without pausing): the take must not fall
+        // back to cloning from the whole take (slow, and worse similarity on the Moto).
         val long = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 144000) }
-        val asr = FakeAsr(sentence)
+        val asr = FakeAsr(sentence, promptText = "i agree that this app")
         val out = processor(asr, FakeSpk(floatArrayOf(1f)), long, StandardTestDispatcher(testScheduler))
             .process(raw(toneSec = 8), Lang.EN, sentence, null) as TakeOutcome.Accepted
-        assertEquals(null, out.take.promptRange24k)
-        assertEquals(null, out.take.promptAsr)
-        assertEquals(1, asr.calls)
+        val r = out.take.promptRange24k!!
+        assertTrue((r.last - r.first + 1) / 24000.0 in 3.0..6.0)
+        assertEquals("i agree that this app", out.take.promptAsr)
     }
 }

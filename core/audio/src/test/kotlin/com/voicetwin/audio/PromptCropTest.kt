@@ -2,6 +2,7 @@ package com.voicetwin.audio
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromptCropTest {
@@ -57,5 +58,41 @@ class PromptCropTest {
     @Test
     fun empty_isNull() {
         assertNull(PromptCrop.pick(emptyList(), len))
+    }
+
+    /** Continuous "speech" (a loud tone) with short quiet gaps (word boundaries) at the given seconds. */
+    private fun speechWithGaps(seconds: Double, gapsAt: List<Double>, gapMs: Int = 40): FloatArray {
+        val x = FloatArray((seconds * 16000).toInt()) { i -> (0.3 * kotlin.math.sin(2 * Math.PI * 180 * i / 16000)).toFloat() }
+        for (g in gapsAt) {
+            val a = (g * 16000).toInt()
+            for (i in a until minOf(x.size, a + gapMs * 16)) x[i] *= 0.01f
+        }
+        return x
+    }
+
+    @Test
+    fun oneLongSegment_isCutAtTheQuietestMomentBetween3And6s() {
+        // Read without pauses: VAD gives one 13.8 s segment, which pick() cannot use.
+        val x = speechWithGaps(14.0, gapsAt = listOf(2.0, 4.6, 7.0))
+        val speech = listOf(s(0.1, 13.9))
+        assertNull(PromptCrop.pick(speech, x.size))
+        val r = PromptCrop.cut(speech, x)!!
+        assertEquals(0, r.first) // the first segment's start minus the margin, clamped at 0
+        val endSec = (r.last + 1) / 16000.0
+        assertTrue("ends in the gap at 4.6 s, got $endSec", endSec in 4.6..4.64)
+        assertTrue((r.last - r.first + 1) / 16000.0 in 3.0..6.0)
+    }
+
+    @Test
+    fun cut_prefersAFittingVadRun() {
+        val x = speechWithGaps(12.0, gapsAt = emptyList())
+        val speech = listOf(s(1.0, 5.0), s(6.0, 11.5))
+        assertEquals(PromptCrop.pick(speech, x.size), PromptCrop.cut(speech, x))
+    }
+
+    @Test
+    fun cut_tooLittleSpeech_isNull() {
+        val x = speechWithGaps(4.0, gapsAt = emptyList())
+        assertNull(PromptCrop.cut(listOf(s(1.0, 2.5)), x))
     }
 }

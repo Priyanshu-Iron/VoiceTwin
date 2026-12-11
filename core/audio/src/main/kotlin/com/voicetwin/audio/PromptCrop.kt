@@ -25,4 +25,34 @@ object PromptCrop {
         }
         return best
     }
+
+    /**
+     * The engine prompt for a take: [pick] when a run of VAD segments fits; otherwise (someone who
+     * reads without pausing gives one long segment) a cut from the first speech, ending at the
+     * quietest 20 ms frame between [minSec] and [maxSec] in, which is usually a gap between words.
+     * Null only when there is less than [minSec] of speech span.
+     */
+    fun cut(speech: List<IntRange>, samples16k: FloatArray, minSec: Float = 3f, maxSec: Float = 6f, marginMs: Int = 100): IntRange? {
+        pick(speech, samples16k.size, minSec, maxSec, marginMs)?.let { return it }
+        val segs = speech.filter { !it.isEmpty() }.sortedBy { it.first }
+        if (segs.isEmpty()) return null
+        val margin = 16 * marginMs
+        val a = (segs.first().first - margin).coerceAtLeast(0)
+        val end = minOf(samples16k.size, segs.last().last + 1 + margin)
+        val frame = 320
+        val hop = 160
+        val from = a + (minSec * 16000).toInt()
+        val to = minOf(a + (maxSec * 16000).toInt(), end) - frame
+        if (from > to) return null
+        var bestAt = from
+        var bestEnergy = Double.MAX_VALUE
+        var f = from
+        while (f <= to) {
+            var e = 0.0
+            for (i in f until f + frame) e += samples16k[i] * samples16k[i]
+            if (e < bestEnergy) { bestEnergy = e; bestAt = f }
+            f += hop
+        }
+        return a until bestAt + frame / 2
+    }
 }
