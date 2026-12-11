@@ -18,7 +18,8 @@ import kotlinx.coroutines.withContext
 enum class RejectReason { NO_SPEECH, CLIPPING, TOO_QUIET, TOO_NOISY, TOO_SHORT, CONSENT_MISMATCH, SPEAKER_MISMATCH }
 
 sealed interface TakeOutcome {
-    class Accepted(val take: NewTake, val embedding: FloatArray) : TakeOutcome
+    /** [promptOptions]: 3–6 s cuts of [NewTake.ref24k] to choose the engine prompt from; the first is the take's. */
+    class Accepted(val take: NewTake, val embedding: FloatArray, val promptOptions: List<IntRange> = listOfNotNull(take.promptRange24k)) : TakeOutcome
     data class Rejected(
         val reasons: List<RejectReason>,
         val transcript: String? = null,
@@ -30,6 +31,9 @@ sealed interface TakeOutcome {
 fun interface TakeProcessing {
     /** [prompts]: the everyday sentences shown after the consent sentence (see [ScriptText]). */
     suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome
+
+    /** What is said in [range] of a take's [ref24k] (when the user picks another prompt cut); null if unknown. */
+    suspend fun transcribePrompt(ref24k: FloatArray, range: IntRange, lang: Lang): String? = null
 }
 
 /**
@@ -68,13 +72,15 @@ class TakeProcessor(
                 return@withContext TakeOutcome.Rejected(listOf(RejectReason.SPEAKER_MISMATCH), transcript, consent.cer, sim)
             }
             // Engine prompt: a 3–6 s slice (P0 finding), cut at a pause or the quietest moment, mapped to ref24k indices.
-            val crop16 = PromptCrop.cut(segs, x16)
-            val promptRange = crop16?.let { c ->
+            // The first cut is the default; the others are offered on the review screen.
+            val cuts16 = PromptCrop.candidates(segs, x16)
+            val options = cuts16.map { c ->
                 val a = ((c.first - span.first) * 3 / 2).coerceIn(0, ref24k.size - 1)
                 val b = (((c.last + 1 - span.first) * 3 / 2).coerceAtMost(ref24k.size)) - 1
                 a..b
-            }
-            val promptAsr = crop16?.let { c -> transcriber.get().transcribe(x16.copyOfRange(c.first, c.last + 1), 16000, lang).text }
+            }.filterIndexed { i, r -> i == 0 || r.last - r.first >= 24000 * 2 } // later cuts must keep 2 s inside the trimmed take
+            val promptRange = options.firstOrNull()
+            val promptAsr = cuts16.firstOrNull()?.takeIf { promptRange != null }?.let { c -> transcriber.get().transcribe(x16.copyOfRange(c.first, c.last + 1), 16000, lang).text }
             TakeOutcome.Accepted(
                 NewTake(
                     lang = lang, ref24k = ref24k, raw48k = raw48k,
@@ -84,6 +90,12 @@ class TakeProcessor(
                     promptRange24k = promptRange, promptAsr = promptAsr,
                 ),
                 emb,
+                options,
             )
         }
+
+    override suspend fun transcribePrompt(ref24k: FloatArray, range: IntRange, lang: Lang): String = withContext(compute) {
+        val slice = ref24k.copyOfRange(range.first.coerceAtLeast(0), (range.last + 1).coerceAtMost(ref24k.size))
+        transcriber.get().transcribe(Resampler.resample(slice, 24000, 16000), 16000, lang).text
+    }
 }

@@ -63,6 +63,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voicetwin.engine.api.Lang
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectable
 
 interface CreateVoiceActions {
     fun start()
@@ -70,6 +75,8 @@ interface CreateVoiceActions {
     fun retry()
     fun editRefText(text: String)
     fun play()
+    fun playCut(index: Int) {}
+    fun chooseCut(index: Int) {}
     fun accept()
     fun setName(name: String)
     fun save()
@@ -119,6 +126,8 @@ fun CreateVoiceRoute(onBack: () -> Unit, onSaved: () -> Unit, onOpenModels: () -
             override fun retry() = vm.retry()
             override fun editRefText(text: String) = vm.editRefText(text)
             override fun play() = vm.playTake()
+            override fun playCut(index: Int) = vm.playCut(index)
+            override fun chooseCut(index: Int) = vm.chooseCut(index)
             override fun accept() = vm.accept()
             override fun setName(name: String) = vm.setName(name)
             override fun save() = vm.save()
@@ -144,7 +153,8 @@ fun CreateVoiceContent(
     micDenied: Boolean,
     actions: CreateVoiceActions,
     modifier: Modifier = Modifier,
-    playing: Boolean = false,
+    /** What plays: CreateVoiceViewModel.WHOLE_TAKE, a prompt cut's index, or null. */
+    playing: Int? = null,
     /** The Hindi then English step pills (hidden when re-recording one language). */
     steps: Boolean = true,
 ) {
@@ -230,9 +240,12 @@ fun CreateVoiceContent(
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth().testTag("refText"),
                 )
-                BigButton("Use this take", actions::accept, Modifier.testTag("accept"), enabled = state.refText.isNotBlank())
+                if (state.cuts.size > 1) PromptCuts(state, playing, actions)
+                BigButton("Use this take", actions::accept, Modifier.testTag("accept"), enabled = state.refText.isNotBlank() && !state.cutBusy)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(actions::play, Modifier.weight(1f).testTag("play")) { Text(if (playing) "Stop" else "Play") }
+                    OutlinedButton(actions::play, Modifier.weight(1f).testTag("play")) {
+                        Text(if (playing == CreateVoiceViewModel.WHOLE_TAKE) "Stop" else "Play")
+                    }
                     OutlinedButton(actions::retry, Modifier.weight(1f).testTag("redo")) { Text("Record again") }
                 }
             }
@@ -315,3 +328,37 @@ private fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Mo
         Text(text, style = MaterialTheme.typography.titleMedium)
     }
 }
+
+/** The 3–6 s parts of the take the voice can copy: listen to each and pick the cleanest. */
+@Composable
+private fun PromptCuts(state: CreateVoiceState.Review, playing: Int?, actions: CreateVoiceActions) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Twin.Deck).padding(vertical = 8.dp).testTag("cuts"),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Text("The part your voice copies", style = MaterialTheme.typography.titleSmall)
+            Text("Pick the clearest part, without a cough or a rushed word.", style = MaterialTheme.typography.bodySmall, color = Twin.Mist)
+        }
+        state.cuts.forEachIndexed { i, r ->
+            Row(
+                Modifier.fillMaxWidth().selectable(selected = state.cut == i, onClick = { actions.chooseCut(i) }, role = Role.RadioButton)
+                    .padding(horizontal = 8.dp).testTag("cut:$i"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = state.cut == i, onClick = null)
+                Text(
+                    "Part ${i + 1}, ${secs(r.first)} to ${secs(r.last + 1)} s",
+                    Modifier.weight(1f).padding(start = 8.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (state.cut == i && state.cutBusy) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+                TextButton({ actions.playCut(i) }, Modifier.testTag("playCut:$i")) { Text(if (playing == i) "Stop" else "Play") }
+            }
+        }
+    }
+}
+
+private fun secs(at24k: Int) = String.format(java.util.Locale.US, "%.1f", at24k / 24000.0)
+

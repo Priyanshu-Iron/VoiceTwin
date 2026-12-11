@@ -95,4 +95,32 @@ class PromptCropTest {
         val x = speechWithGaps(4.0, gapsAt = emptyList())
         assertNull(PromptCrop.cut(listOf(s(1.0, 2.5)), x))
     }
+
+    @Test
+    fun candidates_followEachOther_eachEndingInAGap() {
+        val x = speechWithGaps(14.0, gapsAt = listOf(2.0, 4.6, 7.0, 9.5, 12.5))
+        val c = PromptCrop.candidates(listOf(s(0.1, 13.9)), x)
+        assertEquals(3, c.size)
+        assertEquals(PromptCrop.cut(listOf(s(0.1, 13.9)), x), c[0])
+        for (k in 1 until c.size) assertEquals(c[k - 1].last + 1, c[k].first)
+        for (r in c) assertTrue((r.last - r.first + 1) / 16000.0 in 3.0..6.0)
+        val ends = c.map { (it.last + 1) / 16000.0 }
+        assertTrue("ends at gaps, got $ends", ends[1] in 9.5..9.54 && ends[2] in 12.5..12.54)
+    }
+
+    @Test
+    fun candidates_skipThePauseBeforeTheNextSpeech() {
+        val x = speechWithGaps(14.0, gapsAt = emptyList())
+        val speech = listOf(s(0.5, 5.0), s(7.0, 13.5))
+        val c = PromptCrop.candidates(speech, x)
+        assertEquals(3, c.size) // the first run, then 6.6 s after the pause holds two more
+        assertEquals((7.0 * 16000).toInt() - 1600, c[1].first) // starts at the next speech, not in the pause
+    }
+
+    @Test
+    fun candidates_shortTake_givesWhatFits() {
+        val x = speechWithGaps(5.0, gapsAt = emptyList())
+        assertEquals(1, PromptCrop.candidates(listOf(s(0.2, 4.8)), x).size)
+        assertEquals(emptyList<IntRange>(), PromptCrop.candidates(listOf(s(1.0, 2.5)), FloatArray(16000 * 4)))
+    }
 }

@@ -21,6 +21,8 @@ import com.voicetwin.engine.api.Lang
 import com.voicetwin.ui.theme.VoiceTwinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import androidx.compose.ui.test.performScrollTo
+import com.voicetwin.createvoice.CreateVoiceViewModel
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -35,6 +37,8 @@ class CreateVoiceScreenTest {
         override fun retry() { calls += "retry" }
         override fun editRefText(text: String) { calls += "edit" }
         override fun play() { calls += "play" }
+        override fun playCut(index: Int) { calls += "playCut:$index" }
+        override fun chooseCut(index: Int) { calls += "cut:$index" }
         override fun accept() { calls += "accept" }
         override fun setName(name: String) { calls += "name" }
         override fun save() { calls += "save" }
@@ -110,12 +114,36 @@ class CreateVoiceScreenTest {
 
     @Test
     fun review_playButtonReadsStopWhilePlaying() {
-        var playing by mutableStateOf(false)
+        var playing by mutableStateOf<Int?>(null)
         val rec = Rec()
         rule.setContent { VoiceTwinTheme { CreateVoiceContent(CreateVoiceState.Review(Lang.HI, "text", "asr text", 0.05f, null), false, rec, playing = playing) } }
         rule.onNodeWithTag("play").assertTextEquals("Play").performClick()
         assertEquals(listOf("play"), rec.calls)
-        playing = true
+        playing = CreateVoiceViewModel.WHOLE_TAKE
         rule.onNodeWithTag("play").assertTextEquals("Stop")
     }
+
+    @Test
+    fun review_letsYouPickAndPlayThePartTheVoiceCopies() {
+        val rec = Rec()
+        var state by mutableStateOf<CreateVoiceState>(
+            CreateVoiceState.Review(Lang.HI, "text", "asr", 0.05f, null, cuts = listOf(0..119999, 120000..239999), cut = 0),
+        )
+        rule.setContent { VoiceTwinTheme { CreateVoiceContent(state, false, rec, playing = 1) } }
+        rule.onNodeWithTag("cuts").performScrollTo()
+        rule.onNodeWithText("Part 2, 5.0 to 10.0 s").assertExists()
+        rule.onNodeWithTag("playCut:1").assertTextEquals("Stop")
+        rule.onNodeWithTag("cut:1").performClick()
+        rule.onNodeWithTag("playCut:0").performClick()
+        assertEquals(listOf("cut:1", "playCut:0"), rec.calls)
+        state = (state as CreateVoiceState.Review).copy(cut = 1, cutBusy = true)
+        rule.onNodeWithTag("accept").assertIsNotEnabled()
+    }
+
+    @Test
+    fun review_oneCut_noPicker() {
+        show(CreateVoiceState.Review(Lang.HI, "text", "asr", 0.05f, null, cuts = listOf(0..119999)))
+        rule.onNodeWithTag("cuts").assertDoesNotExist()
+    }
 }
+

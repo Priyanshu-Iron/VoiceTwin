@@ -173,4 +173,20 @@ class TakeProcessorTest {
         assertEquals("$sentence ${prompts[0]}", out.take.refText)
         assertEquals(heard, out.take.asrText)
     }
+
+    @Test
+    fun accepted_offersFollowingPromptCuts_andTranscribesAChosenOne() = runTest {
+        val long = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 144000) }
+        val asr = FakeAsr(sentence, promptText = "i agree that this app")
+        val p = processor(asr, FakeSpk(floatArrayOf(1f)), long, StandardTestDispatcher(testScheduler))
+        val out = p.process(raw(toneSec = 8), Lang.EN, sentence, null, emptyList()) as TakeOutcome.Accepted
+        assertEquals(out.take.promptRange24k, out.promptOptions.first())
+        assertTrue(out.promptOptions.size >= 2)
+        for (k in 1 until out.promptOptions.size) assertEquals(out.promptOptions[k - 1].last + 1, out.promptOptions[k].first)
+        val second = out.promptOptions[1]
+        val calls = asr.calls
+        assertEquals("i agree that this app", p.transcribePrompt(out.take.ref24k, second, Lang.EN))
+        assertEquals(calls + 1, asr.calls)
+        assertEquals((second.last - second.first + 1) * 2 / 3.0, asr.lengths.last().toDouble(), 2.0)
+    }
 }

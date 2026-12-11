@@ -87,8 +87,9 @@ class CreateVoiceViewModelTest {
         /** Takes playing now: a fake take plays until it is cancelled. */
         var playing = 0
         var plays = 0
+        val lengths = mutableListOf<Int>()
         override suspend fun play(samples: FloatArray, sampleRate: Int) {
-            plays++; playing++
+            plays++; playing++; lengths += samples.size
             try { awaitCancellation() } finally { playing-- }
         }
         override fun release() { released = true }
@@ -102,12 +103,13 @@ class CreateVoiceViewModelTest {
 
     private val asr = Asr()
     private val env = Env()
+    private var vadSegs = listOf(16000 until 80000)
     private val keepAlive = FakeKeepAlive()
     private val heldDuringProcessing = mutableListOf<FakeKeepAlive.Notice?>()
     private val firstEmbeddings = mutableListOf<FloatArray?>()
 
     private fun TestScope.vm(recorder: TakeRecorder = Recorder { raw() }, saved: SavedStateHandle = SavedStateHandle()): CreateVoiceViewModel {
-        val vad = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 80000) }
+        val vad = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = vadSegs }
         val spk = object : SpeakerEmbedder { override suspend fun embed(samples16k: FloatArray) = floatArrayOf(1f, 0f) }
         val processor = object : TakeProcessing {
             val real = TakeProcessor(Provider { vad }, Provider { asr }, Provider { spk }, main)
@@ -116,6 +118,7 @@ class CreateVoiceViewModelTest {
                 heldDuringProcessing += keepAlive.current
                 return real.process(raw48k, lang, consentSentence, firstEmbedding, prompts)
             }
+            override suspend fun transcribePrompt(ref24k: FloatArray, range: IntRange, lang: Lang) = real.transcribePrompt(ref24k, range, lang)
         }
         return CreateVoiceViewModel(saved, recorder, processor, pool, env, keepAlive).also { advanceUntilIdle() }
     }
@@ -242,10 +245,10 @@ class CreateVoiceViewModelTest {
         val vm = inReview()
         vm.playTake(); advanceUntilIdle()
         assertEquals(1, env.playing)
-        assertTrue(vm.playing.value)
+        assertEquals(CreateVoiceViewModel.WHOLE_TAKE, vm.playing.value)
         vm.playTake(); advanceUntilIdle()
         assertEquals(0, env.playing)
-        assertEquals(false, vm.playing.value)
+        assertEquals(null, vm.playing.value)
         assertEquals(1, env.plays)
     }
 
@@ -256,7 +259,7 @@ class CreateVoiceViewModelTest {
         vm.retry(); advanceUntilIdle()
         assertTrue(vm.state.value is CreateVoiceState.Ready)
         assertEquals(0, env.playing)
-        assertEquals(false, vm.playing.value)
+        assertEquals(null, vm.playing.value)
     }
 
     @Test
@@ -321,5 +324,51 @@ class CreateVoiceViewModelTest {
     fun retake_ofADeletedVoice_fails() = runTest(main) {
         val vm = vm(saved = retakeArgs(Lang.HI))
         assertEquals(CreateVoiceState.Failed("This voice no longer exists."), vm.state.value)
+    }
+
+    /** 12 s take read without pauses (one VAD segment 1–11 s): several prompt cuts. */
+    private fun longTake() {
+        vadSegs = listOf(16000 until 176000)
+    }
+
+    private fun longRaw(): FloatArray = FloatArray(12 * 48000) { i -> if (i in 48000 until 11 * 48000) (0.1 * sin(2 * PI * 200 * i / 48000)).toFloat() else 0f }
+
+    @Test
+    fun review_offersPromptCuts_andTheChosenOneIsSaved() = runTest(main) {
+        longTake()
+        val vm = vm(Recorder { longRaw() })
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        val r = vm.state.value as CreateVoiceState.Review
+        assertTrue("cuts ${r.cuts}", r.cuts.size >= 2)
+        assertEquals(0, r.cut)
+        vm.chooseCut(1)
+        assertTrue((vm.state.value as CreateVoiceState.Review).cutBusy)
+        vm.accept() // ignored while the chosen part is transcribed
+        assertTrue(vm.state.value is CreateVoiceState.Review)
+        advanceUntilIdle()
+        assertEquals(1, (vm.state.value as CreateVoiceState.Review).cut)
+        assertEquals(false, (vm.state.value as CreateVoiceState.Review).cutBusy)
+        vm.accept(); advanceUntilIdle()
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        vm.accept(); advanceUntilIdle()
+        vm.setName("Priya"); vm.save(); advanceUntilIdle()
+        val hi = env.saved.single().second.first { it.lang == Lang.HI }
+        assertEquals(r.cuts[1], hi.promptRange24k)
+    }
+
+    @Test
+    fun playCut_playsJustThatPart_andPlayTakeReplacesIt() = runTest(main) {
+        longTake()
+        val vm = vm(Recorder { longRaw() })
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        val cut = (vm.state.value as CreateVoiceState.Review).cuts[1]
+        vm.playCut(1); advanceUntilIdle()
+        assertEquals(1, vm.playing.value)
+        assertEquals(cut.last - cut.first + 1, env.lengths.single())
+        vm.playTake(); advanceUntilIdle()
+        assertEquals(CreateVoiceViewModel.WHOLE_TAKE, vm.playing.value)
+        assertEquals(1, env.playing)
+        vm.playTake(); advanceUntilIdle()
+        assertEquals(null, vm.playing.value)
     }
 }

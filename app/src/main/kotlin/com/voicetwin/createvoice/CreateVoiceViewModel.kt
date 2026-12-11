@@ -30,7 +30,14 @@ sealed interface CreateVoiceState {
     data class Recording(val lang: Lang, val sentence: String, val dbfs: Float, val elapsedMs: Long, val prompts: List<String> = emptyList()) : CreateVoiceState
     data class Processing(val lang: Lang) : CreateVoiceState
     data class Rejected(val lang: Lang, val sentence: String, val reasons: List<RejectReason>, val transcript: String?) : CreateVoiceState
-    data class Review(val lang: Lang, val refText: String, val transcript: String, val consentCer: Float, val speakerSim: Float?) : CreateVoiceState
+    /**
+     * [cuts]: the 3–6 s parts of the take the voice can copy (the engine prompt); [cut] is the chosen
+     * one. [cutBusy] while the newly chosen part is being transcribed (Use this take waits for it).
+     */
+    data class Review(
+        val lang: Lang, val refText: String, val transcript: String, val consentCer: Float, val speakerSim: Float?,
+        val cuts: List<IntRange> = emptyList(), val cut: Int = 0, val cutBusy: Boolean = false,
+    ) : CreateVoiceState
     data class Naming(val name: String) : CreateVoiceState
     data object Saving : CreateVoiceState
     data class Saved(val profileId: String) : CreateVoiceState
@@ -49,10 +56,11 @@ class CreateVoiceViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow<CreateVoiceState>(CreateVoiceState.Checking)
     val state: StateFlow<CreateVoiceState> = _state.asStateFlow()
-    private val _playing = MutableStateFlow(false)
+    private val _playing = MutableStateFlow<Int?>(null)
 
-    /** True while the take under review is playing (the Play button reads Stop). */
-    val playing: StateFlow<Boolean> = _playing.asStateFlow()
+    /** What is playing: [WHOLE_TAKE], a prompt cut's index, or null (its Play button reads Stop). */
+    val playing: StateFlow<Int?> = _playing.asStateFlow()
+    private var cutJob: Job? = null
     private var playJob: Job? = null
 
     private val used = mutableSetOf<String>()
@@ -133,6 +141,7 @@ class CreateVoiceViewModel @Inject constructor(
 
     fun retry() {
         stopPlayback()
+        cutJob?.cancel()
         when (val s = _state.value) {
             is CreateVoiceState.Rejected -> _state.value = ready(s.lang)
             is CreateVoiceState.Review -> { pending = null; _state.value = ready(s.lang) }
@@ -151,22 +160,30 @@ class CreateVoiceViewModel @Inject constructor(
     }
 
     /** Plays the take under review; tapping again while it plays stops it. */
-    fun playTake() {
-        if (playJob?.isActive == true) {
-            stopPlayback()
-            return
-        }
+    fun playTake() = play(WHOLE_TAKE)
+
+    /** Plays prompt cut [index] of the take under review; tapping again while it plays stops it. */
+    fun playCut(index: Int) = play(index)
+
+    private fun play(what: Int) {
+        val wasPlaying = _playing.value
+        stopPlayback()
+        if (wasPlaying == what) return
         val take = pending?.first ?: return
-        _playing.value = true
+        val samples = if (what == WHOLE_TAKE) take.ref24k else {
+            val r = (_state.value as? CreateVoiceState.Review)?.cuts?.getOrNull(what) ?: return
+            take.ref24k.copyOfRange(r.first, r.last + 1)
+        }
+        _playing.value = what
         playJob = viewModelScope.launch {
             try {
-                env.play(take.ref24k, 24000)
+                env.play(samples, 24000)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // A playback error only ends the playback; the take itself is fine.
             } finally {
-                _playing.value = false
+                if (playJob === coroutineContext[Job]) _playing.value = null
             }
         }
     }
@@ -174,13 +191,41 @@ class CreateVoiceViewModel @Inject constructor(
     fun stopPlayback() {
         playJob?.cancel()
         playJob = null
-        _playing.value = false
+        _playing.value = null
+    }
+
+    /** The voice copies cut [index] instead: its words are transcribed so the engine gets the right text. */
+    fun chooseCut(index: Int) {
+        val s = _state.value as? CreateVoiceState.Review ?: return
+        val range = s.cuts.getOrNull(index) ?: return
+        if (index == s.cut && !s.cutBusy) return
+        val (take, emb) = pending ?: return
+        cutJob?.cancel()
+        _state.value = s.copy(cut = index, cutBusy = true)
+        cutJob = viewModelScope.launch {
+            val words = try {
+                processor.transcribePrompt(take.ref24k, range, take.lang)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val now = _state.value as? CreateVoiceState.Review ?: return@launch
+            if (words.isNullOrBlank()) {
+                // Keep the part that was in use before.
+                val before = s.cuts.indexOf(take.promptRange24k).coerceAtLeast(0)
+                _state.value = now.copy(cut = before, cutBusy = false)
+            } else {
+                pending = take.withPrompt(range, words) to emb
+                _state.value = now.copy(cutBusy = false)
+            }
+        }
     }
 
     fun accept() {
         val s = _state.value as? CreateVoiceState.Review ?: return
         val (take, emb) = pending ?: return
-        if (s.refText.isBlank()) return
+        if (s.refText.isBlank() || s.cutBusy) return
         stopPlayback()
         if (retake != null) {
             replace(retake, take.withRefText(s.refText.trim()))
@@ -253,7 +298,10 @@ class CreateVoiceViewModel @Inject constructor(
             is TakeOutcome.Rejected -> CreateVoiceState.Rejected(lang, sentence, outcome.reasons, outcome.transcript)
             is TakeOutcome.Accepted -> {
                 pending = outcome.take to outcome.embedding
-                CreateVoiceState.Review(lang, outcome.take.refText, outcome.take.asrText, outcome.take.consentCer, outcome.take.speakerSim)
+                CreateVoiceState.Review(
+                    lang, outcome.take.refText, outcome.take.asrText, outcome.take.consentCer, outcome.take.speakerSim,
+                    cuts = outcome.promptOptions,
+                )
             }
         }
     }
@@ -268,6 +316,11 @@ class CreateVoiceViewModel @Inject constructor(
         return CreateVoiceState.Ready(lang, sentence, prompts)
     }
 
+    private fun NewTake.withPrompt(range: IntRange, asr: String) = NewTake(
+        lang, ref24k, raw48k, refText, asrText, consentSentence, consentCer, speakerSim, snrDb, speechSec,
+        promptRange24k = range, promptAsr = asr,
+    )
+
     /** Same take with the user-confirmed text; the engine prompt cut stays (its text is re-aligned on save). */
     private fun NewTake.withRefText(text: String) = NewTake(
         lang, ref24k, raw48k, text, asrText, consentSentence, consentCer, speakerSim, snrDb, speechSec,
@@ -277,6 +330,7 @@ class CreateVoiceViewModel @Inject constructor(
     data class Retake(val voiceId: String, val lang: Lang)
 
     companion object {
+        const val WHOLE_TAKE = -1
         const val ARG_VOICE = "voiceId"
         const val ARG_LANG = "lang"
         const val MAX_MS = 15_000L
