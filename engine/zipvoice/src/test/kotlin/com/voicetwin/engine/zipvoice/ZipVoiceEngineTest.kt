@@ -66,6 +66,13 @@ class ZipVoiceEngineTest {
     private val hiRef = ReferenceClip(Lang.HI, "/ref_hi.wav", "राम राम")
 
     @Test
+    fun guidance_englishFollowsTheVoiceHarder_dhvaaniKeepsTheDefault() {
+        // Measured on the user's voice: 0.55 -> 0.66 voice match at the same speed (see ZipVoiceVariant).
+        assertEquals(3.0f, ZipVoiceVariant.EN.guidance, 0f)
+        assertEquals(1.0f, ZipVoiceVariant.HI.guidance, 0f)
+    }
+
+    @Test
     fun emitsOneChunkPerSentence_inOrder() = runBlocking {
         val backends = mutableListOf<FakeBackend>()
         val chunks = engine(ZipVoiceVariant.EN, backends = backends)
