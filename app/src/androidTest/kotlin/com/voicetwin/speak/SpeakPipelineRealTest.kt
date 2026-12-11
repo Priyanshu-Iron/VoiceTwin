@@ -32,6 +32,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import kotlinx.coroutines.flow.first
 import org.junit.runner.RunWith
 
 /** The real Speak pipeline (host → engine → streaming player) with pushed models. */
@@ -119,4 +120,25 @@ class SpeakPipelineRealTest {
         assertEquals(AppId.VALUE, r.message)
         synth.release()
     }
+
+    @Test
+    fun prepare_loadsTheEngine_soTheFirstSentenceStartsSooner() = runBlocking {
+        assumeTrue(synth.missingPacks(Lang.EN).isEmpty())
+        val v = voice()
+        suspend fun firstSentenceMs(): Long {
+            val t0 = System.nanoTime()
+            synth.speak(v, listOf(Utterance(Lang.EN, "Hello there.", 1)), { SynthParams(4) }).first { it is SpeakEvent.Sentence }
+            return (System.nanoTime() - t0) / 1_000_000
+        }
+        synth.release()
+        val cold = firstSentenceMs()
+        synth.release()
+        synth.prepare(Lang.EN)
+        assertEquals("zipvoice-en", host.loadedId)
+        val warm = firstSentenceMs()
+        android.util.Log.i("VoiceTwinBench", "first sentence cold=${cold}ms warm=${warm}ms")
+        assertTrue("warm $warm ms should beat cold $cold ms", warm < cold)
+        synth.release()
+    }
 }
+

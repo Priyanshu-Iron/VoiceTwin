@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class StepsPreset(val steps: Int, val label: String) { FAST(4, "Fast"), BALANCED(8, "Balanced"), QUALITY(16, "Quality") }
@@ -95,6 +96,8 @@ class SpeakViewModel @Inject constructor(
     val ui: StateFlow<SpeakUi> = _ui.asStateFlow()
     private var job: Job? = null
     private var clipJob: Job? = null
+    private var prepareJob: Job? = null
+    private var idleJob: Job? = null
     private val shareChannel = Channel<String>(Channel.BUFFERED)
 
     /** One-shot content:// URIs to hand to the share sheet. */
@@ -125,10 +128,49 @@ class SpeakViewModel @Inject constructor(
         }
     }
 
-    fun setText(t: String) = _ui.update { it.copy(text = t, message = null, info = null) }
+    fun setText(t: String) {
+        _ui.update { it.copy(text = t, message = null, info = null) }
+        prepareSoon()
+    }
+
+    /**
+     * Loads the engine for what is being typed (after a short pause in typing), so the first audio
+     * does not wait for the model to load. Only while idle; the idle timer is reset.
+     */
+    private fun prepareSoon() {
+        prepareJob?.cancel()
+        prepareJob = viewModelScope.launch {
+            delay(PREPARE_AFTER_MS)
+            val u = _ui.value
+            if (u.phase !is SpeakPhase.Idle) return@launch
+            val lang = planner.plan(u.text).firstOrNull()?.lang ?: return@launch
+            if (u.voice?.promptFor(lang) == null) return@launch
+            idleJob?.cancel()
+            try {
+                synth.prepare(lang, u.highQuality)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Speak reports a load failure properly; warming up is best effort.
+            }
+            releaseWhenIdle()
+        }
+    }
+
+    /** Frees the loaded engine (1-2 GB) after [IDLE_RELEASE_MS] without speaking, so the phone stays smooth and cool. */
+    private fun releaseWhenIdle() {
+        idleJob?.cancel()
+        idleJob = viewModelScope.launch {
+            delay(IDLE_RELEASE_MS)
+            if (_ui.value.phase !is SpeakPhase.Speaking) synth.release()
+        }
+    }
     fun setPreset(p: StepsPreset) = _ui.update { it.copy(preset = p) }
     fun setSpeed(s: Float) = _ui.update { it.copy(speed = s.coerceIn(MIN_SPEED, MAX_SPEED)) }
-    fun setHighQuality(on: Boolean) = _ui.update { it.copy(highQuality = on) }
+    fun setHighQuality(on: Boolean) {
+        _ui.update { it.copy(highQuality = on) }
+        prepareSoon()
+    }
     fun dismiss() = _ui.update { if (it.phase is SpeakPhase.Failed || it.phase is SpeakPhase.MissingModels) it.copy(phase = SpeakPhase.Idle) else it }
 
     fun speak() {
@@ -147,6 +189,8 @@ class SpeakViewModel @Inject constructor(
         }
         val hq = u.highQuality
         stopClip()
+        prepareJob?.cancel()
+        idleJob?.cancel()
         val missing = langs.flatMap { synth.missingPacks(it, hq) }.distinct()
         if (missing.isNotEmpty()) {
             _ui.update { it.copy(phase = SpeakPhase.MissingModels(missing)) }
@@ -205,7 +249,10 @@ class SpeakViewModel @Inject constructor(
                 _ui.update { it.copy(phase = SpeakPhase.Failed("Could not speak this text. Please try again.")) }
             } finally {
                 // A Speak tapped right after Stop owns the notice now: only the current job ends it.
-                if (job == null || job === coroutineContext[Job]) keepAlive.release(Work.SPEAKING)
+                if (job == null || job === coroutineContext[Job]) {
+                    keepAlive.release(Work.SPEAKING)
+                    releaseWhenIdle()
+                }
                 _ui.update { it.copy(canSave = synth.lastOutput() != null) }
             }
         }
@@ -337,6 +384,8 @@ class SpeakViewModel @Inject constructor(
 
     override fun onCleared() {
         job?.cancel()
+        // Leaving Speak: nothing here will use the engine soon (system TTS loads its own when asked).
+        synth.release()
     }
 
     companion object {
@@ -346,6 +395,8 @@ class SpeakViewModel @Inject constructor(
             else -> "DhVaani"
         }
 
+        const val PREPARE_AFTER_MS = 700L
+        const val IDLE_RELEASE_MS = 120_000L
         const val TOO_HOT = "The phone is too hot, so VoiceTwin stopped speaking. Let it cool for a few minutes, then try again."
         const val MIN_SPEED = 0.7f
         const val MAX_SPEED = 1.3f

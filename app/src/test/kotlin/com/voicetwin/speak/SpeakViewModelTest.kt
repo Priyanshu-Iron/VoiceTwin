@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -67,6 +69,8 @@ class SpeakViewModelTest {
             return events(plan)
         }
         override fun release() { released = true }
+        val prepared = mutableListOf<Pair<Lang, Boolean>>()
+        override suspend fun prepare(lang: Lang, highQuality: Boolean) { prepared += lang to highQuality; released = false }
     }
 
     private class FakeStore : OutputStore {
@@ -643,4 +647,44 @@ class SpeakViewModelTest {
         val vm = vm(); advanceUntilIdle()
         assertEquals(null, spokenClip(vm, "Hello.").match)
     }
+
+    @Test
+    fun typing_loadsThatLanguagesEngine_afterAShortPause() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("नम")
+        advanceTimeBy(300)
+        vm.setText("नमस्ते")
+        advanceTimeBy(SpeakViewModel.PREPARE_AFTER_MS - 1); runCurrent()
+        assertTrue(synth.prepared.isEmpty())
+        advanceTimeBy(2); runCurrent()
+        assertEquals(listOf(Lang.HI to false), synth.prepared)
+        vm.setHighQuality(true)
+        advanceTimeBy(SpeakViewModel.PREPARE_AFTER_MS + 1); runCurrent()
+        assertEquals(Lang.HI to true, synth.prepared.last())
+    }
+
+    @Test
+    fun engineIsFreed_afterTwoIdleMinutes_notWhileInUse() = runTest(main) {
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("Hello.")
+        vm.speak(); runCurrent()
+        assertFalse(synth.released)
+        advanceTimeBy(SpeakViewModel.IDLE_RELEASE_MS - 1_000); runCurrent()
+        assertFalse(synth.released)
+        vm.speak(); runCurrent() // speaking again restarts the idle clock
+        advanceTimeBy(SpeakViewModel.IDLE_RELEASE_MS - 1_000); runCurrent()
+        assertFalse(synth.released)
+        advanceTimeBy(2_000); runCurrent()
+        assertTrue(synth.released)
+    }
+
+    @Test
+    fun noRecordingForTheTypedLanguage_nothingIsLoaded() = runTest(main) {
+        voices.value = listOf(voice.copy(refs = mapOf(Lang.EN to voice.refs.getValue(Lang.EN))))
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("नमस्ते")
+        advanceTimeBy(SpeakViewModel.PREPARE_AFTER_MS + 1); runCurrent()
+        assertTrue(synth.prepared.isEmpty())
+    }
 }
+

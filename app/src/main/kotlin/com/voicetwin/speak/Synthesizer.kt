@@ -47,6 +47,9 @@ interface Synthesizer {
     /** Everything the last [speak] produced so far (watermarked, as played), or null if nothing yet. */
     fun lastOutput(): Pcm?
     fun release()
+
+    /** Loads [lang]'s engine ahead of Speak (no-op when its packs are missing); waits for a Speak in progress. */
+    suspend fun prepare(lang: Lang, highQuality: Boolean = false) {}
 }
 
 /** The engines: ZipVoice-EN, DhVaani-HI (live) and IndicF5-HI ("High quality", slow). */
@@ -144,4 +147,10 @@ class RealSynthesizer @Inject constructor(
     }
 
     override fun release() = host.trim()
+
+    override suspend fun prepare(lang: Lang, highQuality: Boolean) {
+        if (engines.missing(lang, highQuality).isNotEmpty()) return
+        // Through exclusive(): loading while another Speak runs would unload the engine it is using.
+        host.exclusive { host.acquire(engines.forLang(lang, highQuality).id) }
+    }
 }
