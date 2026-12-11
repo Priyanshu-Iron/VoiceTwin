@@ -15,6 +15,8 @@
 [![Code licence: MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
 ![Models](https://img.shields.io/badge/models-non--commercial-orange)
 
+<a href="https://github.com/Priyanshu-Iron/VoiceTwin/releases/latest"><img src="https://img.shields.io/github/v/release/Priyanshu-Iron/VoiceTwin?label=Download%20APK&logo=android&logoColor=white&style=for-the-badge&color=3DDC84" alt="Download APK"></a>
+
 [Who it can help](#who-it-can-help) · [Features](#features) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Performance](#performance) · [Privacy & safety](#privacy--safety) · [Licences](#model-licences)
 
 </div>
@@ -111,8 +113,12 @@ flowchart LR
 
 ## Getting started
 
+### Just want to try it?
+
+Download the APK from the [latest release](https://github.com/Priyanshu-Iron/VoiceTwin/releases/latest) (Android 8.0+, arm64), install it, then download the models from **Set up models** inside the app. English works straight away; Hindi needs the gated packs described in [Models](#2-models).
+
 > [!NOTE]
-> The commands below are for Windows from the command line. [docs/dev-setup.md](docs/dev-setup.md) has the exact steps: JDK 17 (Temurin), the Android SDK without Android Studio, the `vt_api36` emulator, the Python venv, and the vendored sherpa-onnx AAR.
+> To build from source, follow the steps below. The commands are for Windows from the command line. [docs/dev-setup.md](docs/dev-setup.md) has the exact steps: JDK 17 (Temurin), the Android SDK without Android Studio, the `vt_api36` emulator, the Python venv, and the vendored sherpa-onnx AAR.
 
 ### 1. Set up and build
 
