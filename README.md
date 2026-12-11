@@ -135,7 +135,7 @@ The app bundles the **Mukta** typeface (Ek Type, [SIL OFL 1.1](https://github.co
 
 ## Measured so far
 
-> **Emulator numbers are not representative of a phone.** The `vt_api36` emulator runs x86_64 on a desktop i7 with 2.5 GB of RAM. Phone numbers are pending (below).
+> **Emulator numbers are not representative of a phone.** The `vt_api36` emulator runs x86_64 on a desktop i7 with 2.5 GB of RAM. The phone rows are from the Moto Edge 70.
 
 | What | Where | Result |
 |---|---|---|
@@ -144,6 +144,9 @@ The app bundles the **Mukta** typeface (Ek Type, [SIL OFL 1.1](https://github.co
 | Hindi, IndicF5 int8, 16 steps | desktop (P6) | RTF 24, CER 0.030, similarity 0.758 |
 | AudioSeal round trip | emulator (P5) | p 0.9999 with message 0xA5C3; clean audio p 0.005; AAC re-encode p 0.98; residual SNR 25 dB |
 | Benchmark: EN 4 steps / DhVaani 8 / IndicF5 16 (full 9.8 s Hindi ref) | emulator (P7) | RTF 0.76 / 7.0 / 34; first audio 2.2 s / 12.4 s / 63 s; peak RSS 0.8–1.25 GB ([docs/bench/](docs/bench/README.md)) |
+| Benchmark: EN 4 steps / DhVaani 8 / IndicF5 16 (full 9.8 s Hindi ref, 4 threads) | Moto Edge 70 | RTF 1.35 / 7.9 / 41.8; first audio 3.6 s / 15.1 s / 75.8 s; peak RSS 0.77–1.34 GB ([docs/bench/](docs/bench/README.md)) |
+| Engine warm-up while typing (EN, 4 steps) | emulator | first sentence 3.8 s cold, 1.9 s with the engine already loaded |
+| Voice match, the user's own voice (WeSpeaker cosine) | Moto Edge 70 | a clip from the re-recorded voice: 0.79–0.80 against the user's Hindi recording. For scale: the user's own two recordings score 0.77–0.93 against each other; two other Hindi speakers score 0.18–0.38 |
 | OmniVoice int4 (community ONNX), 16 steps: Hindi / English | desktop (P8) | CER 0.04\* / 0.000, similarity 0.70 / 0.73, RTF 12 / 5.5 (ZipVoice 4 steps: CER 0.08, RTF 0.67) |
 
 The DhVaani vs IndicF5 comparison is in [docs/spikes/2026-12-p6-indicf5.md](docs/spikes/2026-12-p6-indicf5.md). The OmniVoice experiment, and why it is **not** in the app (no Hindi gain, about 8× slower English, an 0.8 GB pack, an extra codec licence), is in [docs/spikes/2026-12-p8-omnivoice.md](docs/spikes/2026-12-p8-omnivoice.md). \*Excluding one judge output written in Urdu script.
@@ -154,14 +157,13 @@ The DhVaani vs IndicF5 comparison is in [docs/spikes/2026-12-p6-indicf5.md](docs
 - **Very short English sentences** ("Good morning.") clone worse than longer ones.
 - **System TTS** speaks with one chosen voice. It ignores pitch, and maps speech rate to 0.7–1.3×.
 - **Detector:** checked on WAV and AAC. MP3 and Opus re-encodes are still to be measured.
-- **Release APK:** unsigned. Use the debug APK for the demo, or sign the release build with your own key.
+- **Speed on the phone:** the Moto Edge 70 misses the early phone gate (English RTF 1.35 against a target below 1). The app deliberately runs speech on 2 threads with a thermal guard, after a 4-thread run reached SEVERE thermal status and drained the battery. It trades speed for a phone that stays cool.
+- **Release APK:** signed with a local key (see Build and install). It can't be installed over the debug build.
 
-## Pending on the Moto Edge 70
+## Done and still open on the Moto Edge 70
 
-These need the phone and your own voice, so they could not be done on the emulator:
+Done: Create Voice with real recordings, importing the DhVaani and IndicF5 packs, speaking with the user's voice, and the benchmark CSV ([docs/bench/](docs/bench/README.md)).
 
-- Create Voice with your real recordings (tune the speaker-check threshold with your two takes).
-- Import the DhVaani and IndicF5 packs on the phone.
-- Speak with your voice: the early phone gate (English RTF < 1 at 4 steps, first audio < 2 s; Hindi first sentence < 6 s).
-- Run **Benchmarks** on the phone and export the CSV for the report.
+Still open:
+- First-audio times with the 2-thread setting, the 3–6 s prompt and engine warm-up. The benchmark above used 4 threads and the full 9.8 s take.
 - Detector checks on MP3/Opus files shared through messaging apps.
