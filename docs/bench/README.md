@@ -65,3 +65,22 @@ In the app, voices clone from a 3–6 s prompt, which makes Hindi generation abo
 Run **Benchmarks** on the Moto Edge 70 with your own voice, tap **Export**, and save the CSV here as `moto-edge-70-<date>.csv`. The spec's performance targets (§12) apply to the phone only:
 - English RTF below 1.0 at 4 steps, with first audio under 2 s;
 - Hindi first sentence under 6 s.
+
+## English guidance scale (2026-12-11)
+
+The user reported that English clips did not sound like them (voice match 42% in the app), with slurred words and an off accent. Measured on the PC (sherpa-onnx 2.0.4, ZipVoice distill int8, 4 threads), using the user's own English take from an earlier voice: 5 neutral test sentences, voice match = WeSpeaker cosine against the full English take, word errors = Whisper small against the typed sentence.
+
+| Reference | Guidance | Steps | Voice match | Word errors | PC RTF |
+|---|---|---|---|---|---|
+| App's 5.3 s cut (the app before this change) | 1 | 4 | 0.55 | 0.11 | 0.50 |
+| App's 5.3 s cut | 2 | 4 | 0.62 | 0.02 | 0.51 |
+| App's 5.3 s cut | 3 | 4 | 0.66 | 0.05 | 0.52 |
+| App's 5.3 s cut | 3 | 8 | 0.70 | 0.02 | 1.90 |
+| First 4.2 s of the take | 3 | 4 | 0.77 | 0.03 | 0.44 |
+| First 8.5 s of the take | 3 | 4 | 0.77 | 0.03 | 0.92 |
+| Whole 13.1 s take | 3 | 4 | 0.78 | 0.01 | 2.53 |
+
+**Reading the results:**
+- The transcript of the cut matched its audio exactly (Whisper word errors 0.00), so a wrong prompt text was not the cause.
+- Guidance 3 adds about 0.1 voice match at no cost: the distilled model takes it as an input instead of running a second pass. English now uses 3; DhVaani keeps 1.
+- Which part of the take is copied matters as much as the guidance: the opening 4.2 s beat the app's 5.3 s cut by 0.11. Longer cuts add time but no match.

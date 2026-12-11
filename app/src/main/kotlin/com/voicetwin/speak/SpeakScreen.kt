@@ -239,7 +239,7 @@ private fun Clips(clips: List<Clip>, playing: String?, a: SpeakActions) {
         Column {
             Text("Your clips", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Voice match compares each clip with your recording. Your own recordings score about 80 to 90%.",
+                "Voice match compares each clip with your recording. Your own recordings score about 80 to 90%. Clips under 2 seconds are too short to measure.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Twin.Mist,
             )
@@ -259,7 +259,14 @@ private fun Clips(clips: List<Clip>, playing: String?, a: SpeakActions) {
                             style = MaterialTheme.typography.bodySmall,
                             color = Twin.Mist,
                         )
-                        c.match?.let { m ->
+                        if (c.durationMs < VOICE_MATCH_MIN_MS) {
+                            Text(
+                                "Too short for voice match",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Twin.Mist,
+                                modifier = Modifier.testTag("match:${c.id}"),
+                            )
+                        } else c.match?.let { m ->
                             Text(
                                 "Voice match ${(m * 100).roundToInt().coerceIn(0, 100)}%",
                                 style = MaterialTheme.typography.labelLarge,

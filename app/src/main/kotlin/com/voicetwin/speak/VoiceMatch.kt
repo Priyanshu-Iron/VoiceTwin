@@ -15,6 +15,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * Clips shorter than this get no voice match: the speaker check reads them unreliably low
+ * (measured: the same voice scored 0.34 on a 0.6 s clip and 0.6-0.75 on 1-4 s clips).
+ */
+const val VOICE_MATCH_MIN_MS = 2_000L
+
 /** How close generated speech is to the voice's own recording: WeSpeaker cosine, about 0 (someone else) to 1. */
 fun interface VoiceMatch {
     /** Null when it can't be measured (no speaker model, reference unreadable, clip too short). */

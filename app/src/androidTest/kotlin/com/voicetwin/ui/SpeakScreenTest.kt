@@ -177,7 +177,7 @@ class SpeakScreenTest {
         rule.onNodeWithTag("clips").performScrollTo()
         rule.onNodeWithText("आज मौसम अच्छा है।").assertExists()
         rule.onNodeWithTag("match:1-0000abcd").assertTextEquals("Voice match 80%")
-        rule.onNodeWithTag("match:2-0000abcd").assertDoesNotExist()
+        rule.onNodeWithTag("match:2-0000abcd").assertTextEquals("Too short for voice match") // 1.2 s
         rule.onNodeWithTag("playClip:1-0000abcd").performScrollTo().assertTextEquals("Play").performClick()
         rule.onNodeWithTag("saveClip:1-0000abcd").performClick()
         rule.onNodeWithTag("deleteClip:2-0000abcd").performScrollTo().performClick()

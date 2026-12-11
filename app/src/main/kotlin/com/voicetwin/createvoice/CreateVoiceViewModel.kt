@@ -11,6 +11,8 @@ import com.voicetwin.background.KeepAlive
 import com.voicetwin.background.Work
 import com.voicetwin.engine.api.Lang
 import com.voicetwin.safety.ConsentPool
+import com.voicetwin.safety.SpeakerCheck
+import com.voicetwin.text.WordAlign
 import com.voicetwin.voices.NewTake
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -33,10 +35,14 @@ sealed interface CreateVoiceState {
     /**
      * [cuts]: the 3–6 s parts of the take the voice can copy (the engine prompt); [cut] is the chosen
      * one. [cutBusy] while the newly chosen part is being transcribed (Use this take waits for it).
+     * [scores]: voice match of a test sentence made from each part (null: not tested); [testing]:
+     * the part being tested now (Use this take waits for the test); [testNote]: why the parts were
+     * not all compared.
      */
     data class Review(
         val lang: Lang, val refText: String, val transcript: String, val consentCer: Float, val speakerSim: Float?,
         val cuts: List<IntRange> = emptyList(), val cut: Int = 0, val cutBusy: Boolean = false,
+        val scores: List<Float?> = emptyList(), val testing: Int? = null, val testNote: String? = null,
     ) : CreateVoiceState
     data class Naming(val name: String) : CreateVoiceState
     data object Saving : CreateVoiceState
@@ -53,6 +59,7 @@ class CreateVoiceViewModel @Inject constructor(
     private val pool: ConsentPool,
     private val env: CreateVoiceEnv,
     private val keepAlive: KeepAlive,
+    private val trial: PromptTrial,
 ) : ViewModel() {
     private val _state = MutableStateFlow<CreateVoiceState>(CreateVoiceState.Checking)
     val state: StateFlow<CreateVoiceState> = _state.asStateFlow()
@@ -61,6 +68,10 @@ class CreateVoiceViewModel @Inject constructor(
     /** What is playing: [WHOLE_TAKE], a prompt cut's index, or null (its Play button reads Stop). */
     val playing: StateFlow<Int?> = _playing.asStateFlow()
     private var cutJob: Job? = null
+    private var testJob: Job? = null
+
+    /** What each prompt cut of the take under review says (null: not transcribed yet). */
+    private var cutTexts = mutableListOf<String?>()
     private var playJob: Job? = null
 
     private val used = mutableSetOf<String>()
@@ -142,6 +153,7 @@ class CreateVoiceViewModel @Inject constructor(
     fun retry() {
         stopPlayback()
         cutJob?.cancel()
+        testJob?.cancel()
         when (val s = _state.value) {
             is CreateVoiceState.Rejected -> _state.value = ready(s.lang)
             is CreateVoiceState.Review -> { pending = null; _state.value = ready(s.lang) }
@@ -194,13 +206,34 @@ class CreateVoiceViewModel @Inject constructor(
         _playing.value = null
     }
 
-    /** The voice copies cut [index] instead: its words are transcribed so the engine gets the right text. */
-    fun chooseCut(index: Int) {
+    /** Stops comparing the parts; the part chosen so far stays. */
+    fun skipTest() {
         val s = _state.value as? CreateVoiceState.Review ?: return
+        if (s.testing == null) return
+        testJob?.cancel()
+        _state.value = s.copy(testing = null)
+    }
+
+    /**
+     * The voice copies cut [index] instead: its words are transcribed (once) so the engine gets the
+     * right text. Choosing a part while the parts are compared stops the comparison.
+     */
+    fun chooseCut(index: Int) {
+        var s = _state.value as? CreateVoiceState.Review ?: return
         val range = s.cuts.getOrNull(index) ?: return
+        if (s.testing != null) {
+            testJob?.cancel()
+            s = s.copy(testing = null)
+            _state.value = s
+        }
         if (index == s.cut && !s.cutBusy) return
         val (take, emb) = pending ?: return
         cutJob?.cancel()
+        cutTexts.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { known ->
+            pending = take.withPrompt(range, known) to emb
+            _state.value = s.copy(cut = index, cutBusy = false)
+            return
+        }
         _state.value = s.copy(cut = index, cutBusy = true)
         cutJob = viewModelScope.launch {
             val words = try {
@@ -216,6 +249,7 @@ class CreateVoiceViewModel @Inject constructor(
                 val before = s.cuts.indexOf(take.promptRange24k).coerceAtLeast(0)
                 _state.value = now.copy(cut = before, cutBusy = false)
             } else {
+                if (index < cutTexts.size) cutTexts[index] = words
                 pending = take.withPrompt(range, words) to emb
                 _state.value = now.copy(cutBusy = false)
             }
@@ -225,7 +259,7 @@ class CreateVoiceViewModel @Inject constructor(
     fun accept() {
         val s = _state.value as? CreateVoiceState.Review ?: return
         val (take, emb) = pending ?: return
-        if (s.refText.isBlank() || s.cutBusy) return
+        if (s.refText.isBlank() || s.cutBusy || s.testing != null) return
         stopPlayback()
         if (retake != null) {
             replace(retake, take.withRefText(s.refText.trim()))
@@ -274,6 +308,7 @@ class CreateVoiceViewModel @Inject constructor(
 
     override fun onCleared() {
         env.release()
+        trial.release()
     }
 
     private suspend fun process(lang: Lang, sentence: String, raw: FloatArray, prompts: List<String>) {
@@ -298,12 +333,63 @@ class CreateVoiceViewModel @Inject constructor(
             is TakeOutcome.Rejected -> CreateVoiceState.Rejected(lang, sentence, outcome.reasons, outcome.transcript)
             is TakeOutcome.Accepted -> {
                 pending = outcome.take to outcome.embedding
+                val cuts = outcome.promptOptions
+                cutTexts = MutableList(cuts.size) { i -> if (i == 0) outcome.take.promptAsr else null }
                 CreateVoiceState.Review(
                     lang, outcome.take.refText, outcome.take.asrText, outcome.take.consentCer, outcome.take.speakerSim,
-                    cuts = outcome.promptOptions,
+                    cuts = cuts, testing = if (cuts.size > 1) 0 else null,
                 )
             }
         }
+        if (outcome is TakeOutcome.Accepted && outcome.promptOptions.size > 1) {
+            testCuts(outcome.take, outcome.embedding, outcome.promptOptions)
+        }
+    }
+
+    /**
+     * Speaks a test sentence from each part of the take and keeps the part whose speech is closest to
+     * the whole take (measured: the best part matched the whole take as well as cloning from all of
+     * it, at a fifth of the time per sentence). One-time, while the take is reviewed.
+     */
+    private fun testCuts(take: NewTake, wholeTake: FloatArray, cuts: List<IntRange>) {
+        testJob?.cancel()
+        testJob = viewModelScope.launch {
+            val scores = MutableList<Float?>(cuts.size) { null }
+            var note: String? = null
+            keepAlive.hold(Work.CHECKING_TAKE, "Finding the part that sounds most like you")
+            try {
+                for ((i, r) in cuts.withIndex()) {
+                    review { it.copy(testing = i) }
+                    val words = cutTexts.getOrNull(i)
+                        ?: processor.transcribePrompt(take.ref24k, r, take.lang)?.also { if (i < cutTexts.size) cutTexts[i] = it }
+                    if (words.isNullOrBlank()) continue
+                    val part = take.ref24k.copyOfRange(r.first, r.last + 1)
+                    val speech = trial.speak(take.lang, part, WordAlign.window(take.refText, words))
+                    if (speech == null) {
+                        note = "Install the ${if (take.lang == Lang.HI) "DhVaani" else "ZipVoice"} model to compare the parts. Part 1 is used."
+                        break
+                    }
+                    val e = processor.embed24k(speech) ?: break
+                    scores[i] = SpeakerCheck.cosine(wholeTake, e)
+                    review { it.copy(scores = scores.toList()) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                note = "Could not compare the parts. Part 1 is used."
+            } finally {
+                keepAlive.release(Work.CHECKING_TAKE)
+                trial.release()
+            }
+            val best = scores.indices.filter { scores[it] != null }.maxByOrNull { scores[it]!! }
+            val bestText = best?.let { cutTexts.getOrNull(it) }
+            if (best != null && !bestText.isNullOrBlank()) pending = take.withPrompt(cuts[best], bestText) to wholeTake
+            review { it.copy(testing = null, cut = if (best != null && !bestText.isNullOrBlank()) best else it.cut, scores = scores.toList(), testNote = note) }
+        }
+    }
+
+    private inline fun review(change: (CreateVoiceState.Review) -> CreateVoiceState.Review) {
+        (_state.value as? CreateVoiceState.Review)?.let { _state.value = change(it) }
     }
 
     private fun nextLang() = if (Lang.HI !in accepted) Lang.HI else Lang.EN

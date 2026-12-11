@@ -295,6 +295,7 @@ class SpeakViewModel @Inject constructor(
         val pcm = synth.lastOutput() ?: return
         try {
             val clip = clips.add(voiceId, text, lines.map { it.engine }.distinct().joinToString(" + "), pcm)
+            if (clip.durationMs < VOICE_MATCH_MIN_MS) return
             val lang = lines.groupingBy { it.lang }.eachCount().maxByOrNull { it.value }?.key ?: return
             match.score(voice, lang, pcm)?.let { clips.setMatch(voiceId, clip.id, it) }
         } catch (e: CancellationException) {
