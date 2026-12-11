@@ -17,11 +17,14 @@ import com.voicetwin.engine.api.Lang
 /**
  * VoiceTwin's palette. The app is a dark "stage" for the voice; the two accents are not decoration:
  * marigold always means Hindi and lagoon always means English (lines, waveform, engine labels).
+ *
+ * The stage is true black: on an OLED panel those pixels are off, which saves battery and makes the
+ * accents glow. Cards sit one cool step above it (Deck), and edges and dialogs one more (Rim).
  */
 object Twin {
-    val Ink = Color(0xFF12172B)
-    val Deck = Color(0xFF1B2238)
-    val Rim = Color(0xFF2A3352)
+    val Ink = Color(0xFF000000)
+    val Deck = Color(0xFF13151C)
+    val Rim = Color(0xFF262A36)
     val Paper = Color(0xFFF2EEE6)
     val Mist = Color(0xFF9AA3BF)
     val Marigold = Color(0xFFF4A63A)
@@ -55,7 +58,7 @@ private val scheme = darkColorScheme(
     surfaceContainer = Twin.Deck,
     surfaceContainerHigh = Twin.Rim,
     surfaceContainerHighest = Twin.Rim,
-    outline = Color(0xFF4A5473),
+    outline = Color(0xFF474D60),
     outlineVariant = Twin.Rim,
     error = Twin.Rose,
     onError = Twin.Ink,
