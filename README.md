@@ -1,6 +1,6 @@
 # VoiceTwin
 
-VoiceTwin is an offline Android voice-cloning app for **Hindi, English and Hinglish**. It is a college final-year project.
+VoiceTwin is an offline Android voice-cloning app for **Hindi, English and Hinglish**.
 
 A person reads a short consent sentence and a few natural sentences in each language (about 8 s per take). After that, VoiceTwin speaks any typed text in their voice, sentence by sentence. All inference runs **on the phone**; the network is used only for the one-time model download.
 

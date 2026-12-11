@@ -4,9 +4,9 @@ Date: 2026-12-10 · Status: draft for approval
 
 ## 1. Intent
 
-VoiceTwin is an Android app for a **college final-year project**. It clones a person's voice from a short (6–12 s) recording and speaks typed **Hindi, English or Hinglish** in that voice. **All inference runs offline on the phone** after a one-time model download.
+VoiceTwin is an Android app that clones a person's voice from a short (6–12 s) recording and speaks typed **Hindi, English or Hinglish** in that voice. **All inference runs offline on the phone** after a one-time model download.
 
-The deliverable is a **live demo of English and Hindi cloning on a Moto Edge 70–class phone**, plus a project report. Safety features are a core part of the project, not an add-on: the speaker must read a consent sentence aloud, every output is watermarked (AudioSeal), and the app includes a detector screen.
+The app supports **live English and Hindi cloning on a Moto Edge 70–class phone**. Safety features are a core part of VoiceTwin: the speaker must read a consent sentence aloud, every output is watermarked (AudioSeal), and the app includes a detector screen.
 
 The original brief is saved verbatim at `docs/original-brief.md`. It remains the reference for anything this document does not override. Where the two conflict, this document wins.
 
@@ -15,8 +15,8 @@ The original brief is saved verbatim at `docs/original-brief.md`. It remains the
 **Goals**
 - Live voice cloning on the phone: English and Hindi, with streaming playback sentence by sentence.
 - Consent check, plus a watermark and detector that work end to end.
-- Honest, exportable benchmark numbers for the report: cold-load time, time to first audio, RTF (real-time factor: time spent generating ÷ length of audio produced, so below 1 is faster than playback), peak RSS (peak memory use), and speaker similarity.
-- A comparison chapter: DhVaani vs IndicF5 for Hindi (speed and similarity).
+- Honest, exportable benchmark numbers: cold-load time, time to first audio, RTF (real-time factor: time spent generating ÷ length of audio produced, so below 1 is faster than playback), peak RSS (peak memory use), and speaker similarity.
+- A comparison of DhVaani vs IndicF5 for Hindi (speed and similarity).
 
 **Non-goals**
 - Commercial release, Play Store publishing, iOS, or any language beyond hi/en.
@@ -42,7 +42,7 @@ The original brief is saved verbatim at `docs/original-brief.md`. It remains the
 
 | | Hindi engine | English engine | Trade-off |
 |---|---|---|---|
-| **A (chosen)** | **DhVaani-0.5** (IISc ZipVoice fine-tune, 123M params, char tokens, int8 ONNX exists) via sherpa-onnx; **IndicF5** as a slower "High quality" second engine, built last | ZipVoice distill int8 (sherpa-onnx) | One runtime for the live demo; realistic Hindi speed; IndicF5 still provides the custom ODE-loop engineering and a comparison chapter |
+| **A (chosen)** | **DhVaani-0.5** (IISc ZipVoice fine-tune, 123M params, char tokens, int8 ONNX exists) via sherpa-onnx; **IndicF5** as a slower "High quality" second engine, built last | ZipVoice distill int8 (sherpa-onnx) | One runtime for the live demo; realistic Hindi speed; IndicF5 still provides the custom ODE-loop engineering and a comparison |
 | B | IndicF5 only (original spec) | ZipVoice | Most original work, but IndicF5 is 337M params with 2 passes per step × 16–32 steps. A community M1 benchmark implies **minutes per sentence** on the target phone, so the live Hindi demo is at risk |
 | C | DhVaani only | ZipVoice | Fastest to build; weaker report (no custom engine, no comparison) |
 
