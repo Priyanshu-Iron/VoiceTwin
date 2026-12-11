@@ -18,6 +18,8 @@ import com.voicetwin.speak.SpeakActions
 import com.voicetwin.speak.SpeakContent
 import com.voicetwin.speak.SpeakPhase
 import com.voicetwin.speak.SpeakUi
+import com.voicetwin.speak.SpokenLine
+import com.voicetwin.speak.LiveLevels
 import com.voicetwin.speak.StepsPreset
 import com.voicetwin.ui.theme.VoiceTwinTheme
 import org.junit.Assert.assertEquals
@@ -73,7 +75,7 @@ class SpeakScreenTest {
         val a = Recorder()
         show(SpeakUi(voice = voice, phase = SpeakPhase.Speaking(1, 3), text = "a. b. c."), a)
         rule.onNodeWithTag("progress").assertIsDisplayed()
-        rule.onNodeWithText("Speaking sentence 1 of 3").assertIsDisplayed()
+        rule.onNodeWithText("Sentence 1 of 3").assertIsDisplayed()
         rule.onNodeWithTag("cancel").performClick()
         assertEquals(listOf("cancel"), a.log)
     }
@@ -129,5 +131,33 @@ class SpeakScreenTest {
         rule.onNodeWithText("High quality Hindi (slow)").assertIsDisplayed()
         rule.onNodeWithTag("hq").performClick()
         assertEquals(listOf("hq:true"), a.log)
+    }
+
+    private val mixed = listOf(
+        SpokenLine("Good morning.", Lang.EN, "ZipVoice"),
+        SpokenLine("आज मौसम अच्छा है।", Lang.HI, "DhVaani"),
+    )
+
+    @Test
+    fun speaking_showsEverySentence_andWhoIsSpeakingNow() {
+        val live = LiveLevels(1, 40, FloatArray(80) { (it % 10) / 10f })
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Speaking(2, 2), text = "x", lines = mixed, live = live))
+        rule.onNodeWithText("Good morning.").assertIsDisplayed()
+        rule.onNodeWithText("आज मौसम अच्छा है।").assertIsDisplayed()
+        rule.onNodeWithText("Speaking Hindi with DhVaani").assertIsDisplayed()
+        rule.onNodeWithTag("stage").assertIsDisplayed()
+    }
+
+    @Test
+    fun afterSpeaking_showsFirstAudioTime() {
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = "x", lines = mixed, firstAudioMs = 1_840, canSave = true))
+        rule.onNodeWithText("First audio in 1.8 s").assertIsDisplayed()
+    }
+
+    @Test
+    fun idle_stageNamesTheVoice() {
+        show(SpeakUi(voice = voice, phase = SpeakPhase.Idle, text = ""))
+        rule.onNodeWithTag("stage").assertIsDisplayed()
+        rule.onNodeWithText("Priya").assertIsDisplayed()
     }
 }

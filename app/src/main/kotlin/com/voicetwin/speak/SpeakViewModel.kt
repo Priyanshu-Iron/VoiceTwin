@@ -7,6 +7,7 @@ import com.voicetwin.engine.api.Lang
 import com.voicetwin.engine.api.MissingModelException
 import com.voicetwin.engine.api.SynthParams
 import com.voicetwin.engine.api.VoiceProfile
+import com.voicetwin.text.Sentences
 import com.voicetwin.text.TextPlanner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -47,7 +48,24 @@ data class SpeakUi(
     val canSave: Boolean = false,
     /** Neutral notices such as "Saved to Music/VoiceTwin". */
     val info: String? = null,
+    /** Every sentence of the last Speak, in playback order (index = SpeakEvent.Sentence.index). */
+    val lines: List<SpokenLine> = emptyList(),
+    /** Loudness of the sentence now playing, for the live waveform. */
+    val live: LiveLevels? = null,
+    /** Time from tapping Speak to the first audio of the last Speak. */
+    val firstAudioMs: Long? = null,
 )
+
+/** One sentence as spoken: its normalised [text], [lang], and the [engine] that speaks it. */
+data class SpokenLine(val text: String, val lang: Lang, val engine: String)
+
+/** The envelope ([Levels.envelope]) of sentence [sentence], which started playing at the time it was set. */
+class LiveLevels(val sentence: Int, val perSecond: Int, val values: FloatArray)
+
+/** Monotonic milliseconds, for the first-audio time. */
+fun interface SpeakClock {
+    fun nowMs(): Long
+}
 
 fun interface VoiceSource {
     fun voices(): Flow<List<VoiceProfile>>
@@ -60,6 +78,7 @@ class SpeakViewModel @Inject constructor(
     private val synth: Synthesizer,
     private val planner: TextPlanner,
     private val store: OutputStore,
+    private val clock: SpeakClock,
 ) : ViewModel() {
     private val voiceId: String = checkNotNull(savedState["voiceId"])
     private val _ui = MutableStateFlow(SpeakUi())
@@ -119,12 +138,29 @@ class SpeakViewModel @Inject constructor(
             }
             SynthParams(preset.steps, u.speed)
         }
-        _ui.update { it.copy(phase = SpeakPhase.Speaking(0, plan.sumOf { p -> p.sentences }), message = null, info = null, canSave = false) }
+        val lines = plan.flatMap { p -> Sentences.split(p.text).map { SpokenLine(it, p.lang, engineName(p.lang, hq)) } }
+        val started = clock.nowMs()
+        var heard = 0
+        _ui.update {
+            it.copy(
+                phase = SpeakPhase.Speaking(0, plan.sumOf { p -> p.sentences }), message = null, info = null, canSave = false,
+                lines = lines, live = null, firstAudioMs = null,
+            )
+        }
         job = viewModelScope.launch {
             try {
                 synth.speak(voice, plan, paramsFor, hq).collect { e ->
                     when (e) {
-                        is SpeakEvent.Sentence -> _ui.update { it.copy(phase = SpeakPhase.Speaking(e.index + 1, e.count)) }
+                        is SpeakEvent.Sentence -> {
+                            val first = if (_ui.value.firstAudioMs == null) clock.nowMs() - started else _ui.value.firstAudioMs
+                            // The sentence now starting is the tail of the output so far (the synthesizer records it before playing).
+                            val live = synth.lastOutput()?.let { out ->
+                                val from = heard.coerceAtMost(out.samples.size)
+                                heard = out.samples.size
+                                LiveLevels(e.index, Levels.PER_SECOND, Levels.envelope(out.samples.copyOfRange(from, out.samples.size), out.sampleRate))
+                            }
+                            _ui.update { it.copy(phase = SpeakPhase.Speaking(e.index + 1, e.count), live = live, firstAudioMs = first) }
+                        }
                         SpeakEvent.Done -> _ui.update { it.copy(phase = SpeakPhase.Idle) }
                     }
                 }
@@ -181,6 +217,12 @@ class SpeakViewModel @Inject constructor(
     }
 
     companion object {
+        fun engineName(lang: Lang, highQuality: Boolean): String = when {
+            lang == Lang.EN -> "ZipVoice"
+            highQuality -> "IndicF5"
+            else -> "DhVaani"
+        }
+
         const val MIN_SPEED = 0.7f
         const val MAX_SPEED = 1.3f
     }

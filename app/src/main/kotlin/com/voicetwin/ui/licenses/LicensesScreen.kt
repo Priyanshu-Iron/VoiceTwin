@@ -42,6 +42,7 @@ private val LIBRARIES = listOf(
     LicenseItem("OkHttp", "Apache-2.0", "https://github.com/square/okhttp/blob/master/LICENSE.txt", false),
     LicenseItem("Apache Commons Compress", "Apache-2.0", "https://www.apache.org/licenses/LICENSE-2.0", false),
     LicenseItem("AndroidX, Jetpack Compose, Hilt, Kotlin", "Apache-2.0", "https://www.apache.org/licenses/LICENSE-2.0", false),
+    LicenseItem("Mukta typeface (Ek Type)", "SIL OFL 1.1", "https://github.com/google/fonts/blob/main/ofl/mukta/OFL.txt", false),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

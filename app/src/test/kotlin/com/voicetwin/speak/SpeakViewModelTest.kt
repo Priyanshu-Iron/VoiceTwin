@@ -83,7 +83,8 @@ class SpeakViewModelTest {
     private val voices = MutableStateFlow(listOf(voice))
     private val synth = FakeSynth()
     private val store = FakeStore()
-    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner(), store)
+    private var nowMs = 0L
+    private fun vm(id: String = "v1") = SpeakViewModel(SavedStateHandle(mapOf("voiceId" to id)), VoiceSource { voices }, synth, TextPlanner(), store, SpeakClock { nowMs })
 
     @Test
     fun speak_devanagari_usesHi_balanced8() = runTest(main) {
@@ -357,5 +358,65 @@ class SpeakViewModelTest {
         vm.setText("आज मौसम अच्छा है।")
         vm.speak(); advanceUntilIdle()
         assertEquals(SpeakPhase.MissingModels(listOf("indicf5-hi")), vm.ui.value.phase)
+    }
+
+    @Test
+    fun speak_listsEverySentence_withItsLanguageAndEngine() = runTest(main) {
+        synth.events = { flow { awaitCancellation() } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("नमस्ते। How are you? Fine.")
+        vm.speak(); advanceUntilIdle()
+        val lines = vm.ui.value.lines
+        assertEquals(listOf(Lang.HI to "DhVaani", Lang.EN to "ZipVoice", Lang.EN to "ZipVoice"), lines.map { it.lang to it.engine })
+        assertEquals("How are you?", lines[1].text)
+        vm.cancel(); advanceUntilIdle()
+    }
+
+    @Test
+    fun hq_namesIndicF5_forHindiLines() = runTest(main) {
+        synth.events = { flow { awaitCancellation() } }
+        val vm = vm(); advanceUntilIdle()
+        vm.setHighQuality(true)
+        vm.setText("आज मौसम अच्छा है। Good morning.")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(listOf("IndicF5", "ZipVoice"), vm.ui.value.lines.map { it.engine })
+        vm.cancel(); advanceUntilIdle()
+    }
+
+    @Test
+    fun eachSentence_getsTheLevelsOfItsOwnAudio() = runTest(main) {
+        val gate = MutableSharedFlow<SpeakEvent>()
+        synth.events = { gate }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("One. Two.")
+        vm.speak(); advanceUntilIdle()
+        assertEquals(null, vm.ui.value.live)
+        synth.output = Pcm(FloatArray(24000) { 0.3f }, 24000)
+        gate.emit(SpeakEvent.Sentence(0, 2)); advanceUntilIdle()
+        assertEquals(0, vm.ui.value.live?.sentence)
+        assertEquals(Levels.PER_SECOND, vm.ui.value.live?.values?.size)
+        synth.output = Pcm(FloatArray(24000 + 12000) { 0.3f }, 24000)
+        gate.emit(SpeakEvent.Sentence(1, 2)); advanceUntilIdle()
+        assertEquals(1, vm.ui.value.live?.sentence)
+        assertEquals(Levels.PER_SECOND / 2, vm.ui.value.live?.values?.size)
+        gate.emit(SpeakEvent.Done); advanceUntilIdle()
+    }
+
+    @Test
+    fun firstAudio_isTimedFromSpeak() = runTest(main) {
+        val gate = MutableSharedFlow<SpeakEvent>()
+        synth.events = { gate }
+        val vm = vm(); advanceUntilIdle()
+        vm.setText("One. Two.")
+        nowMs = 10_000
+        vm.speak(); advanceUntilIdle()
+        assertEquals(null, vm.ui.value.firstAudioMs)
+        nowMs = 11_800
+        gate.emit(SpeakEvent.Sentence(0, 2)); advanceUntilIdle()
+        nowMs = 15_000
+        gate.emit(SpeakEvent.Sentence(1, 2)); advanceUntilIdle()
+        assertEquals(1_800L, vm.ui.value.firstAudioMs)
+        gate.emit(SpeakEvent.Done); advanceUntilIdle()
+        assertEquals(1_800L, vm.ui.value.firstAudioMs)
     }
 }

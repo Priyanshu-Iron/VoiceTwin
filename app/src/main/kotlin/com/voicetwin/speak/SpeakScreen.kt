@@ -28,7 +28,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import java.util.Locale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -84,7 +89,7 @@ fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(ui.voice?.name ?: "Speak") },
+                title = {},
                 navigationIcon = { TextButton(onClick = { vm.cancel(); onBack() }) { Text("Back") } },
             )
         },
@@ -94,92 +99,117 @@ fun SpeakRoute(onBack: () -> Unit, onOpenModels: () -> Unit, vm: SpeakViewModel 
 @Composable
 fun SpeakContent(ui: SpeakUi, a: SpeakActions, modifier: Modifier = Modifier) {
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         when (val p = ui.phase) {
             SpeakPhase.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
             SpeakPhase.NoVoice -> Text("This voice no longer exists.")
             else -> {
-                val speaking = p is SpeakPhase.Speaking
-                OutlinedTextField(
-                    value = ui.text,
-                    onValueChange = a::setText,
-                    label = { Text("Type Hindi or English") },
-                    enabled = !speaking,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp).testTag("text"),
-                )
-                Text("Quality", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StepsPreset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = ui.preset == preset,
-                            onClick = { a.setPreset(preset) },
-                            label = { Text("${preset.label} (${preset.steps})") },
-                            enabled = !speaking,
-                            modifier = Modifier.testTag("preset:${preset.name}"),
+                val speaking = p as? SpeakPhase.Speaking
+                if (speaking == null) {
+                    Column {
+                        Text(ui.voice?.name.orEmpty(), style = MaterialTheme.typography.displaySmall)
+                        Text(
+                            ui.firstAudioMs?.let { "First audio in ${String.format(Locale.US, "%.1f", it / 1000.0)} s" }
+                                ?: "Type Hindi, English or both. It speaks in this voice.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                if (ui.preset == null) {
-                    Text(
-                        if (ui.highQuality) "Default: Fast for English, Quality for Hindi." else "Default: Fast for English, Balanced for Hindi.",
-                        style = MaterialTheme.typography.bodySmall,
+                VoiceStage(p, ui.lines, ui.live)
+                if (speaking != null) {
+                    SpokenLines(ui.lines, playing = speaking.sentence - 1)
+                    OutlinedButton(onClick = a::cancel, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("cancel")) { Text("Stop") }
+                } else {
+                    OutlinedTextField(
+                        value = ui.text,
+                        onValueChange = a::setText,
+                        placeholder = { Text("आज मौसम बहुत अच्छा है. Let's go for a walk.") },
+                        shape = RoundedCornerShape(20.dp),
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).testTag("text"),
                     )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Switch(
-                        checked = ui.highQuality,
-                        onCheckedChange = a::setHighQuality,
-                        enabled = !speaking,
-                        modifier = Modifier.testTag("hq"),
-                    )
-                    Column {
-                        Text("High quality Hindi (slow)")
-                        Text("IndicF5: richer Hindi, many times slower. Needs its imported pack.", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Text("Speed ${"%.1f".format(ui.speed)}×", style = MaterialTheme.typography.labelLarge)
-                Slider(
-                    value = ui.speed,
-                    onValueChange = a::setSpeed,
-                    valueRange = SpeakViewModel.MIN_SPEED..SpeakViewModel.MAX_SPEED,
-                    steps = 5,
-                    enabled = !speaking,
-                    modifier = Modifier.testTag("speed"),
-                )
-                ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("message")) }
-                ui.info?.let { Text(it, modifier = Modifier.testTag("info")) }
-                when (p) {
-                    is SpeakPhase.Speaking -> {
-                        LinearProgressIndicator(Modifier.fillMaxWidth().testTag("progress"))
-                        Text(if (p.sentence == 0) "Preparing the first sentence…" else "Speaking sentence ${p.sentence} of ${p.count}")
-                        OutlinedButton(onClick = a::cancel, modifier = Modifier.testTag("cancel")) { Text("Cancel") }
-                    }
-                    is SpeakPhase.MissingModels -> {
-                        Text("Speaking needs these model packs: ${p.packIds.joinToString()}.", modifier = Modifier.testTag("missingPacks"))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = a::openModels, modifier = Modifier.testTag("setupModels")) { Text("Set up models") }
-                            TextButton(onClick = a::dismiss) { Text("Close") }
+                    ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("message")) }
+                    ui.info?.let { Text(it, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.testTag("info")) }
+                    when (p) {
+                        is SpeakPhase.MissingModels -> {
+                            Text("Speaking needs these model packs: ${p.packIds.joinToString()}.", modifier = Modifier.testTag("missingPacks"))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = a::openModels, modifier = Modifier.testTag("setupModels")) { Text("Set up models") }
+                                TextButton(onClick = a::dismiss) { Text("Close") }
+                            }
+                        }
+                        is SpeakPhase.Failed -> {
+                            Text(p.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("failed"))
+                            TextButton(onClick = a::dismiss) { Text("OK") }
+                        }
+                        else -> {
+                            Button(
+                                onClick = a::speak,
+                                enabled = ui.text.isNotBlank(),
+                                shape = RoundedCornerShape(28.dp),
+                                modifier = Modifier.fillMaxWidth().height(56.dp).testTag("speak"),
+                            ) { Text("Speak", style = MaterialTheme.typography.titleMedium) }
+                            if (ui.canSave) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = a::save, modifier = Modifier.weight(1f).testTag("save")) { Text("Save") }
+                                    OutlinedButton(onClick = a::share, modifier = Modifier.weight(1f).testTag("share")) { Text("Share") }
+                                }
+                            }
                         }
                     }
-                    is SpeakPhase.Failed -> {
-                        Text(p.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("failed"))
-                        TextButton(onClick = a::dismiss) { Text("OK") }
-                    }
-                    else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = a::speak, enabled = ui.text.isNotBlank(), modifier = Modifier.testTag("speak")) { Text("Speak") }
-                        if (ui.canSave) {
-                            OutlinedButton(onClick = a::save, modifier = Modifier.testTag("save")) { Text("Save") }
-                            OutlinedButton(onClick = a::share, modifier = Modifier.testTag("share")) { Text("Share") }
-                        }
-                    }
+                    Controls(ui, a)
                 }
                 Text(
                     "Generated speech is AI-made and carries an inaudible VoiceTwin watermark. Only use voices you have consent for.",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun Controls(ui: SpeakUi, a: SpeakActions) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Quality", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StepsPreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = ui.preset == preset,
+                    onClick = { a.setPreset(preset) },
+                    label = { Text("${preset.label} (${preset.steps})") },
+                    modifier = Modifier.testTag("preset:${preset.name}"),
+                )
+            }
+        }
+        if (ui.preset == null) {
+            Text(
+                if (ui.highQuality) "Default: Fast for English, Quality for Hindi." else "Default: Fast for English, Balanced for Hindi.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("High quality Hindi (slow)")
+                Text("IndicF5: richer Hindi, many times slower. Needs its imported pack.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = ui.highQuality, onCheckedChange = a::setHighQuality, modifier = Modifier.testTag("hq"))
+        }
+        Text("Speed ${String.format(Locale.US, "%.1f", ui.speed)}×", style = MaterialTheme.typography.labelLarge)
+        Slider(
+            value = ui.speed,
+            onValueChange = a::setSpeed,
+            valueRange = SpeakViewModel.MIN_SPEED..SpeakViewModel.MAX_SPEED,
+            steps = 5,
+            modifier = Modifier.testTag("speed"),
+        )
     }
 }

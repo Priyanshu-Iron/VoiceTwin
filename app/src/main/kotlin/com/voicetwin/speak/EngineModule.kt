@@ -53,4 +53,7 @@ object EngineModule {
 
     @Provides
     fun voiceSource(repo: VoiceRepository): VoiceSource = VoiceSource { repo.voices }
+
+    @Provides
+    fun speakClock(): SpeakClock = SpeakClock { android.os.SystemClock.elapsedRealtime() }
 }
