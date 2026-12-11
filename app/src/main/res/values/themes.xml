@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="twin_ink">#FF12172B</color>
+    <!-- Ink from the first frame, so launch does not flash grey before Compose draws. -->
+    <style name="Theme.VoiceTwin" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/twin_ink</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
