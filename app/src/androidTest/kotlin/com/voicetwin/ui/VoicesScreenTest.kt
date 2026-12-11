@@ -14,6 +14,7 @@ import com.voicetwin.voices.VoicesContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -71,5 +72,13 @@ class VoicesScreenTest {
         rule.onNodeWithTag("tts:v1").assertDoesNotExist()
         rule.onNodeWithTag("openTtsSettings").performClick()
         assertTrue(opened)
+    }
+
+    @Test
+    fun recordOneLanguageAgain_opensRetakeForThatLanguage() {
+        val asked = mutableListOf<Pair<String, Lang>>()
+        rule.setContent { VoiceTwinTheme { VoicesContent(listOf(voice), {}, {}, onRetake = { id, l -> asked += id to l }) } }
+        rule.onNodeWithTag("retake:v1:HI").performScrollTo().performClick()
+        assertEquals(listOf("v1" to Lang.HI), asked)
     }
 }

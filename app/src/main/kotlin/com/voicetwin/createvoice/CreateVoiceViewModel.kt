@@ -1,5 +1,6 @@
 package com.voicetwin.createvoice
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.voicetwin.engine.api.MissingModelException
@@ -39,6 +40,7 @@ sealed interface CreateVoiceState {
 /** Create Voice: Hindi take then English take, each consent-checked; the second must match the first speaker. */
 @HiltViewModel
 class CreateVoiceViewModel @Inject constructor(
+    savedState: SavedStateHandle,
     private val recorder: TakeRecorder,
     private val processor: TakeProcessing,
     private val pool: ConsentPool,
@@ -61,13 +63,37 @@ class CreateVoiceViewModel @Inject constructor(
     private var recordJob: Job? = null
     private var lastName = ""
 
+    /** Set when re-recording one language of an existing voice (Voices: "Record Hindi again"). */
+    val retake: Retake? = savedState.get<String>(ARG_VOICE)?.let { id ->
+        savedState.get<String>(ARG_LANG)?.let { l -> Lang.entries.firstOrNull { it.name == l } }?.let { Retake(id, it) }
+    }
+
     init { recheckModels() }
 
     fun recheckModels() {
         viewModelScope.launch {
             val missing = env.missingPacks()
-            _state.value = if (missing.isNotEmpty()) CreateVoiceState.MissingModels(missing) else ready(nextLang())
+            _state.value = when {
+                missing.isNotEmpty() -> CreateVoiceState.MissingModels(missing)
+                retake != null -> prepareRetake(retake)
+                else -> ready(nextLang())
+            }
         }
+    }
+
+    /** The new take must match the voice's other take, so that take's speaker embedding is the yardstick. */
+    private suspend fun prepareRetake(r: Retake): CreateVoiceState = try {
+        val voice = env.voice(r.voiceId) ?: return CreateVoiceState.Failed("This voice no longer exists.")
+        val other = voice.refs[if (r.lang == Lang.HI) Lang.EN else Lang.HI]
+            ?: return CreateVoiceState.Failed("This voice has no other recording to compare with.")
+        firstEmbedding = env.embed(other.wavPath)
+        ready(r.lang)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: MissingModelException) {
+        CreateVoiceState.MissingModels(e.packIds)
+    } catch (e: Exception) {
+        CreateVoiceState.Failed("Could not open this voice: ${e.message}")
     }
 
     fun start() {
@@ -110,8 +136,11 @@ class CreateVoiceViewModel @Inject constructor(
         when (val s = _state.value) {
             is CreateVoiceState.Rejected -> _state.value = ready(s.lang)
             is CreateVoiceState.Review -> { pending = null; _state.value = ready(s.lang) }
-            is CreateVoiceState.Failed ->
-                _state.value = if (accepted.size == 2) CreateVoiceState.Naming(lastName) else ready(nextLang())
+            is CreateVoiceState.Failed -> _state.value = when {
+                retake != null -> if (firstEmbedding == null) CreateVoiceState.Checking.also { recheckModels() } else ready(retake.lang)
+                accepted.size == 2 -> CreateVoiceState.Naming(lastName)
+                else -> ready(nextLang())
+            }
             else -> Unit
         }
     }
@@ -153,6 +182,10 @@ class CreateVoiceViewModel @Inject constructor(
         val (take, emb) = pending ?: return
         if (s.refText.isBlank()) return
         stopPlayback()
+        if (retake != null) {
+            replace(retake, take.withRefText(s.refText.trim()))
+            return
+        }
         accepted[s.lang] = take.withRefText(s.refText.trim())
         if (s.lang == Lang.HI) firstEmbedding = emb
         pending = null
@@ -179,6 +212,21 @@ class CreateVoiceViewModel @Inject constructor(
         }
     }
 
+    private fun replace(r: Retake, take: NewTake) {
+        pending = null
+        _state.value = CreateVoiceState.Saving
+        viewModelScope.launch {
+            _state.value = try {
+                env.replaceTake(r.voiceId, take)
+                CreateVoiceState.Saved(r.voiceId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CreateVoiceState.Failed("Could not save the new take: ${e.message}")
+            }
+        }
+    }
+
     override fun onCleared() {
         env.release()
     }
@@ -188,7 +236,8 @@ class CreateVoiceViewModel @Inject constructor(
         // Checking a take keeps going if the user switches apps meanwhile.
         keepAlive.hold(Work.CHECKING_TAKE, "Checking your ${if (lang == Lang.HI) "Hindi" else "English"} take")
         val outcome = try {
-            processor.process(raw, lang, sentence, if (lang == Lang.HI) null else firstEmbedding, prompts)
+            // New voice: the Hindi take sets the speaker and English must match it. Retake: the other take sets it.
+            processor.process(raw, lang, sentence, if (retake == null && lang == Lang.HI) null else firstEmbedding, prompts)
         } catch (e: CancellationException) {
             throw e
         } catch (e: MissingModelException) {
@@ -225,7 +274,11 @@ class CreateVoiceViewModel @Inject constructor(
         promptRange24k = promptRange24k, promptAsr = promptAsr,
     )
 
+    data class Retake(val voiceId: String, val lang: Lang)
+
     companion object {
+        const val ARG_VOICE = "voiceId"
+        const val ARG_LANG = "lang"
         const val MAX_MS = 15_000L
         const val MIN_MS = 6_000L
         const val MAX_NAME = 40

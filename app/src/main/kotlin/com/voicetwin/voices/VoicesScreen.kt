@@ -74,7 +74,13 @@ class VoicesViewModel @Inject constructor(private val repo: VoiceRepository, pri
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VoicesRoute(onBack: () -> Unit, onCreate: () -> Unit, onSpeak: (String) -> Unit, vm: VoicesViewModel = hiltViewModel()) {
+fun VoicesRoute(
+    onBack: () -> Unit,
+    onCreate: () -> Unit,
+    onSpeak: (String) -> Unit,
+    onRetake: (voiceId: String, lang: Lang) -> Unit = { _, _ -> },
+    vm: VoicesViewModel = hiltViewModel(),
+) {
     val voices by vm.voices.collectAsStateWithLifecycle()
     val ttsActive by vm.ttsActive.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -86,7 +92,7 @@ fun VoicesRoute(onBack: () -> Unit, onCreate: () -> Unit, onSpeak: (String) -> U
         }
     }
     Scaffold(topBar = { TopAppBar(title = { Text("My voices") }, navigationIcon = { BackButton(onBack) }) }) { pad ->
-        VoicesContent(voices, onCreate, vm::delete, Modifier.fillMaxSize().padding(pad), onSpeak, ttsActive, vm::useForSystemTts, openTtsSettings)
+        VoicesContent(voices, onCreate, vm::delete, Modifier.fillMaxSize().padding(pad), onSpeak, ttsActive, vm::useForSystemTts, openTtsSettings, onRetake)
     }
 }
 
@@ -100,6 +106,7 @@ fun VoicesContent(
     ttsActive: String? = null,
     onUseForTts: (String) -> Unit = {},
     onOpenTtsSettings: () -> Unit = {},
+    onRetake: (voiceId: String, lang: Lang) -> Unit = { _, _ -> },
 ) {
     var confirm by remember { mutableStateOf<VoiceProfile?>(null) }
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -150,6 +157,14 @@ fun VoicesContent(
                     Button({ onSpeak(v.id) }, Modifier.testTag("speak:${v.id}"), shape = RoundedCornerShape(24.dp)) { Text("Speak") }
                     if (v.id != ttsActive) TextButton({ onUseForTts(v.id) }, Modifier.testTag("tts:${v.id}")) { Text("Use for system TTS") }
                     TextButton({ confirm = v }, Modifier.testTag("delete:${v.id}")) { Text("Delete", color = Twin.Rose) }
+                }
+                // Re-record one language without redoing the whole voice (the new take must match this speaker).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Lang.entries.filter { it in v.refs }.forEach { l ->
+                        TextButton({ onRetake(v.id, l) }, Modifier.testTag("retake:${v.id}:${l.name}")) {
+                            Text("Record ${if (l == Lang.HI) "Hindi" else "English"} again", color = Twin.Mist)
+                        }
+                    }
                 }
             }
         }

@@ -132,19 +132,27 @@ fun CreateVoiceRoute(onBack: () -> Unit, onSaved: () -> Unit, onOpenModels: () -
         }
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Create voice", style = MaterialTheme.typography.titleLarge) }, navigationIcon = { BackButton(onBack) }) },
+        topBar = { TopAppBar(title = { Text(vm.retake?.let { "Record ${it.lang.label()} again" } ?: "Create voice", style = MaterialTheme.typography.titleLarge) }, navigationIcon = { BackButton(onBack) }) },
     ) { pad ->
-        CreateVoiceContent(state, micDenied, actions, Modifier.fillMaxSize().padding(pad), playing = playing)
+        CreateVoiceContent(state, micDenied, actions, Modifier.fillMaxSize().padding(pad), playing = playing, steps = vm.retake == null)
     }
 }
 
 @Composable
-fun CreateVoiceContent(state: CreateVoiceState, micDenied: Boolean, actions: CreateVoiceActions, modifier: Modifier = Modifier, playing: Boolean = false) {
+fun CreateVoiceContent(
+    state: CreateVoiceState,
+    micDenied: Boolean,
+    actions: CreateVoiceActions,
+    modifier: Modifier = Modifier,
+    playing: Boolean = false,
+    /** The Hindi then English step pills (hidden when re-recording one language). */
+    steps: Boolean = true,
+) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        when (state) {
+        if (steps) when (state) {
             is CreateVoiceState.Ready -> Steps(state.lang)
             is CreateVoiceState.Recording -> Steps(state.lang)
             is CreateVoiceState.Processing -> Steps(state.lang)

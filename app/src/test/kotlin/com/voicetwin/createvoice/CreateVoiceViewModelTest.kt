@@ -1,6 +1,7 @@
 package com.voicetwin.createvoice
 
 import com.voicetwin.engine.api.MissingModelException
+import androidx.lifecycle.SavedStateHandle
 import com.voicetwin.audio.RecorderEvent
 import com.voicetwin.background.FakeKeepAlive
 import com.voicetwin.background.Work
@@ -91,6 +92,12 @@ class CreateVoiceViewModelTest {
             try { awaitCancellation() } finally { playing-- }
         }
         override fun release() { released = true }
+        var savedVoice: VoiceProfile? = null
+        var refEmbedding = floatArrayOf(1f, 0f)
+        val replaced = mutableListOf<Pair<String, NewTake>>()
+        override suspend fun voice(id: String) = savedVoice?.takeIf { it.id == id }
+        override suspend fun embed(wavPath: String) = refEmbedding
+        override suspend fun replaceTake(voiceId: String, take: NewTake) { replaced += voiceId to take }
     }
 
     private val asr = Asr()
@@ -99,7 +106,7 @@ class CreateVoiceViewModelTest {
     private val heldDuringProcessing = mutableListOf<FakeKeepAlive.Notice?>()
     private val firstEmbeddings = mutableListOf<FloatArray?>()
 
-    private fun TestScope.vm(recorder: TakeRecorder = Recorder { raw() }): CreateVoiceViewModel {
+    private fun TestScope.vm(recorder: TakeRecorder = Recorder { raw() }, saved: SavedStateHandle = SavedStateHandle()): CreateVoiceViewModel {
         val vad = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 80000) }
         val spk = object : SpeakerEmbedder { override suspend fun embed(samples16k: FloatArray) = floatArrayOf(1f, 0f) }
         val processor = object : TakeProcessing {
@@ -110,7 +117,7 @@ class CreateVoiceViewModelTest {
                 return real.process(raw48k, lang, consentSentence, firstEmbedding, prompts)
             }
         }
-        return CreateVoiceViewModel(recorder, processor, pool, env, keepAlive).also { advanceUntilIdle() }
+        return CreateVoiceViewModel(saved, recorder, processor, pool, env, keepAlive).also { advanceUntilIdle() }
     }
 
     private fun readCorrectly(vm: CreateVoiceViewModel) {
@@ -182,7 +189,7 @@ class CreateVoiceViewModelTest {
             override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome =
                 throw MissingModelException(listOf("silero-vad"))
         }
-        val vm2 = CreateVoiceViewModel(Recorder { raw() }, throwing, pool, env, keepAlive).also { advanceUntilIdle() }
+        val vm2 = CreateVoiceViewModel(SavedStateHandle(), Recorder { raw() }, throwing, pool, env, keepAlive).also { advanceUntilIdle() }
         vm2.start(); advanceUntilIdle()
         assertEquals(CreateVoiceState.MissingModels(listOf("silero-vad")), vm2.state.value)
         vm.hashCode()
@@ -275,5 +282,44 @@ class CreateVoiceViewModelTest {
         inReview()
         assertEquals(listOf(FakeKeepAlive.Notice(Work.CHECKING_TAKE, "Checking your Hindi take", null)), heldDuringProcessing)
         assertEquals(null, keepAlive.current)
+    }
+
+    private val existing = VoiceProfile(
+        "voice-7", "Priya",
+        mapOf(Lang.HI to ReferenceClip(Lang.HI, "/hi.wav", "पुराना"), Lang.EN to ReferenceClip(Lang.EN, "/en.wav", "old")), 1L, true,
+    )
+
+    private fun retakeArgs(lang: Lang) = SavedStateHandle(mapOf(CreateVoiceViewModel.ARG_VOICE to "voice-7", CreateVoiceViewModel.ARG_LANG to lang.name))
+
+    @Test
+    fun retakeHindi_comparesWithTheEnglishTake_andReplacesOnlyHindi() = runTest(main) {
+        env.savedVoice = existing
+        val vm = vm(saved = retakeArgs(Lang.HI))
+        assertEquals(CreateVoiceViewModel.Retake("voice-7", Lang.HI), vm.retake)
+        assertEquals(Lang.HI, (vm.state.value as CreateVoiceState.Ready).lang)
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        assertTrue(firstEmbeddings.single()!!.contentEquals(floatArrayOf(1f, 0f)))
+        vm.accept(); advanceUntilIdle()
+        assertEquals(CreateVoiceState.Saved("voice-7"), vm.state.value)
+        val (id, take) = env.replaced.single()
+        assertEquals("voice-7", id)
+        assertEquals(Lang.HI, take.lang)
+        assertTrue(env.saved.isEmpty())
+    }
+
+    @Test
+    fun retake_bySomeoneElse_isRejected() = runTest(main) {
+        env.savedVoice = existing
+        env.refEmbedding = floatArrayOf(0f, 1f)
+        val vm = vm(saved = retakeArgs(Lang.EN))
+        readCorrectly(vm); vm.start(); advanceUntilIdle()
+        assertEquals(listOf(RejectReason.SPEAKER_MISMATCH), (vm.state.value as CreateVoiceState.Rejected).reasons)
+        assertTrue(env.replaced.isEmpty())
+    }
+
+    @Test
+    fun retake_ofADeletedVoice_fails() = runTest(main) {
+        val vm = vm(saved = retakeArgs(Lang.HI))
+        assertEquals(CreateVoiceState.Failed("This voice no longer exists."), vm.state.value)
     }
 }

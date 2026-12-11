@@ -7,6 +7,7 @@ import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Relation
@@ -61,6 +62,12 @@ abstract class VoiceDao {
     @Insert protected abstract suspend fun insertVoice(v: VoiceEntity)
 
     @Insert protected abstract suspend fun insertTakes(t: List<TakeEntity>)
+
+    @Query("SELECT * FROM takes WHERE voiceId = :id AND lang = :lang")
+    abstract suspend fun take(id: String, lang: String): TakeEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertTake(t: TakeEntity)
 
     @Transaction
     open suspend fun insert(v: VoiceEntity, takes: List<TakeEntity>) {

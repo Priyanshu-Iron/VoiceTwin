@@ -26,6 +26,8 @@ object Routes {
     const val LICENSES = "licenses"
     const val VOICES = "voices"
     const val CREATE_VOICE = "create_voice"
+    const val RETAKE = "create_voice/{voiceId}/{lang}"
+    fun retake(voiceId: String, lang: com.voicetwin.engine.api.Lang) = "create_voice/$voiceId/${lang.name}"
     const val SPEAK = "speak/{voiceId}"
     const val DETECTOR = "detector"
     const val BENCH = "bench"
@@ -65,9 +67,11 @@ fun VoiceTwinNavHost() {
                 onBack = { nav.popBackStack() },
                 onCreate = { nav.navigate(Routes.CREATE_VOICE) },
                 onSpeak = { id -> nav.navigate(Routes.speak(id)) },
+                onRetake = { id, lang -> nav.navigate(Routes.retake(id, lang)) },
             )
         }
-        composable(Routes.CREATE_VOICE) {
+        // A new voice, or one language of a saved voice again (the route's voiceId/lang reach the view model).
+        for (route in listOf(Routes.CREATE_VOICE, Routes.RETAKE)) composable(route) {
             CreateVoiceRoute(
                 onBack = { nav.popBackStack() },
                 onSaved = { nav.popBackStack(Routes.VOICES, inclusive = false) },

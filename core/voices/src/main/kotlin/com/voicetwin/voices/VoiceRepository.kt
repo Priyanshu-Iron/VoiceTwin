@@ -87,6 +87,44 @@ class VoiceRepository(
         }
     }
 
+    /**
+     * Replaces voice [voiceId]'s take in [take]'s language (re-recording one language). The new
+     * take must be consent-checked and match the voice's other take ([NewTake.speakerSim]). New
+     * files get fresh names, so audio in use keeps playing; the old take's files go afterwards.
+     */
+    suspend fun replaceTake(voiceId: String, take: NewTake): Unit = withContext(io) {
+        require(take.consentCer < CONSENT_MAX_CER) { "consent not verified" }
+        require(take.refText.isNotBlank()) { "reference text is blank" }
+        require((take.speakerSim ?: 0f) >= SPEAKER_MIN_SIM) { "take does not match this voice's speaker" }
+        val dir = File(voicesRoot, voiceId)
+        require(dir.isDirectory && dao.ids().contains(voiceId)) { "voice no longer exists" }
+        val old = dao.take(voiceId, take.lang.name)
+        val l = take.lang.name.lowercase()
+        val stamp = System.currentTimeMillis()
+        val ref = File(dir, "ref_${l}_24k_r$stamp.wav")
+        val raw = File(dir, "raw_${l}_48k_r$stamp.wav")
+        val prompt = take.promptRange24k?.let { File(dir, "prompt_${l}_24k_r$stamp.wav") }
+        try {
+            Wav.write(ref, take.ref24k, 24000)
+            Wav.write(raw, take.raw48k, 48000)
+            prompt?.let { Wav.write(it, take.ref24k.copyOfRange(take.promptRange24k.first, take.promptRange24k.last + 1), 24000) }
+            File(dir, "asr_$l.txt").writeText(take.asrText, Charsets.UTF_8)
+            dao.upsertTake(
+                TakeEntity(
+                    voiceId = voiceId, lang = take.lang.name, refPath = ref.absolutePath,
+                    refText = take.refText.trim(), asrText = take.asrText, consentSentence = take.consentSentence,
+                    consentCer = take.consentCer, speakerSim = take.speakerSim, snrDb = take.snrDb, speechSec = take.speechSec,
+                    rawPath = raw.absolutePath, promptPath = prompt?.absolutePath,
+                    promptText = prompt?.let { WordAlign.window(take.refText.trim(), take.promptAsr.orEmpty()) },
+                )
+            )
+        } catch (e: Throwable) {
+            listOfNotNull(ref, raw, prompt).forEach { it.delete() }
+            throw e
+        }
+        old?.let { o -> listOfNotNull(o.refPath, o.rawPath, o.promptPath).map(::File).filter { it.parentFile == dir }.forEach { it.delete() } }
+    }
+
     suspend fun delete(id: String) = withContext(io) {
         dao.delete(id)
         File(voicesRoot, id).deleteRecursively()

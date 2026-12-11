@@ -137,4 +137,31 @@ class VoiceRepositoryTest {
         repo.cleanup()
         assertEquals(listOf(p.id), root.list()!!.toList())
     }
+
+    @Test
+    fun replaceTake_swapsOneLanguage_andRemovesTheOldFiles() = runBlocking {
+        val p = repo.save("P", listOf(take(Lang.HI, prompt = 6000..17999, promptAsr = "hello"), take(Lang.EN)))
+        val oldHi = p.refs.getValue(Lang.HI)
+        val oldPrompt = p.promptFor(Lang.HI)!!
+        repo.replaceTake(p.id, take(Lang.HI, sim = 0.7f, text = "नया वाक्य यहाँ है", prompt = 0..23999, promptAsr = "नया वाक्य"))
+        val q = repo.voices.first().single()
+        val hi = q.refs.getValue(Lang.HI)
+        assertEquals("नया वाक्य यहाँ है", hi.text)
+        assertTrue(hi.wavPath != oldHi.wavPath && File(hi.wavPath).isFile)
+        assertEquals(24000, Wav.read(File(q.promptFor(Lang.HI)!!.wavPath)).samples.size)
+        assertFalse(File(oldHi.wavPath).exists())
+        assertFalse(File(oldPrompt.wavPath).exists())
+        assertEquals(p.refs[Lang.EN], q.refs[Lang.EN])
+        assertEquals(p.name, q.name)
+    }
+
+    @Test
+    fun replaceTake_refusesAnotherSpeakerOrFailedConsent_andKeepsTheOldTake() = runBlocking {
+        val p = repo.save("P", listOf(take(Lang.HI), take(Lang.EN)))
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { repo.replaceTake(p.id, take(Lang.HI, sim = 0.2f)) } }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { repo.replaceTake(p.id, take(Lang.HI, sim = 0.8f, cer = 0.9f)) } }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { repo.replaceTake("nope", take(Lang.HI, sim = 0.8f)) } }
+        assertEquals(p, repo.voices.first().single())
+        assertEquals(6, File(root, p.id).list()!!.size)
+    }
 }
