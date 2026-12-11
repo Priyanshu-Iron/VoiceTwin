@@ -1,0 +1,17 @@
+# manufacturer=motorola
+# model=motorola edge 70
+# soc=QTI SM7750
+# abi=arm64-v8a
+# cores=8
+# ram_mb=7319
+# android=17 (API 37)
+# app_version=0.1.0
+# emulator=false
+# time=2026-12-11T10:19:09.311798
+engine,lang,steps,status,note,cold_load_ms,first_audio_ms,total_ms,audio_s,rtf,peak_rss_mb,rss_reset,similarity
+zipvoice-en,EN,4,ok,,4118,3629,6290,4.658,1.351,769.5,true,0.702
+zipvoice-en,EN,8,ok,,4471,6808,11961,4.510,2.652,820.1,true,0.564
+dhvaani-hi,HI,8,ok,,5264,15137,32347,4.107,7.877,1291.4,true,0.774
+dhvaani-hi,HI,16,ok,,5215,30264,64061,4.107,15.599,1288.5,true,0.735
+indicf5-hi,HI,8,ok,,2782,38188,81896,4.021,20.365,1338.1,true,0.841
+indicf5-hi,HI,16,ok,,2239,75802,168021,4.021,41.783,1160.2,true,0.820
