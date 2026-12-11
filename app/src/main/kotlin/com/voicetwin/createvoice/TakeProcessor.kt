@@ -28,7 +28,8 @@ sealed interface TakeOutcome {
 }
 
 fun interface TakeProcessing {
-    suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome
+    /** [prompts]: the everyday sentences shown after the consent sentence (see [ScriptText]). */
+    suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome
 }
 
 /**
@@ -42,7 +43,7 @@ class TakeProcessor(
     private val embedder: Provider<SpeakerEmbedder>,
     private val compute: CoroutineDispatcher,
 ) : TakeProcessing {
-    override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome =
+    override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome =
         withContext(compute) {
             val x16 = Resampler.resample(raw48k, 48000, 16000)
             val segs = detector.get().segments(x16)
@@ -76,7 +77,8 @@ class TakeProcessor(
             val promptAsr = crop16?.let { c -> transcriber.get().transcribe(x16.copyOfRange(c.first, c.last + 1), 16000, lang).text }
             TakeOutcome.Accepted(
                 NewTake(
-                    lang = lang, ref24k = ref24k, raw48k = raw48k, refText = transcript, asrText = transcript,
+                    lang = lang, ref24k = ref24k, raw48k = raw48k,
+                    refText = ScriptText.choose((listOf(consentSentence) + prompts).joinToString(" "), transcript), asrText = transcript,
                     consentSentence = consentSentence, consentCer = consent.cer, speakerSim = sim,
                     snrDb = report.snrDb, speechSec = report.speechSec,
                     promptRange24k = promptRange, promptAsr = promptAsr,

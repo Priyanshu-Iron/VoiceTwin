@@ -94,9 +94,9 @@ class CreateVoiceViewModelTest {
         val spk = object : SpeakerEmbedder { override suspend fun embed(samples16k: FloatArray) = floatArrayOf(1f, 0f) }
         val processor = object : TakeProcessing {
             val real = TakeProcessor(Provider { vad }, Provider { asr }, Provider { spk }, main)
-            override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome {
+            override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome {
                 firstEmbeddings += firstEmbedding
-                return real.process(raw48k, lang, consentSentence, firstEmbedding)
+                return real.process(raw48k, lang, consentSentence, firstEmbedding, prompts)
             }
         }
         return CreateVoiceViewModel(recorder, processor, pool, env).also { advanceUntilIdle() }
@@ -168,7 +168,7 @@ class CreateVoiceViewModelTest {
         val vm = vm()
         asr.text = "x"
         val throwing = object : TakeProcessing {
-            override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?): TakeOutcome =
+            override suspend fun process(raw48k: FloatArray, lang: Lang, consentSentence: String, firstEmbedding: FloatArray?, prompts: List<String>): TakeOutcome =
                 throw MissingModelException(listOf("silero-vad"))
         }
         val vm2 = CreateVoiceViewModel(Recorder { raw() }, throwing, pool, env).also { advanceUntilIdle() }

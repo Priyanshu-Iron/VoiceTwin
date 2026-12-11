@@ -70,7 +70,7 @@ class CreateVoiceViewModel @Inject constructor(
                 recorder.record(MAX_MS, stopFlag).collect { ev ->
                     when (ev) {
                         is RecorderEvent.Level -> _state.value = CreateVoiceState.Recording(s.lang, s.sentence, ev.dbfs, ev.elapsedMs, s.prompts)
-                        is RecorderEvent.Finished -> process(s.lang, s.sentence, ev.samples48k)
+                        is RecorderEvent.Finished -> process(s.lang, s.sentence, ev.samples48k, s.prompts)
                     }
                 }
             } catch (e: RecorderException) {
@@ -143,10 +143,10 @@ class CreateVoiceViewModel @Inject constructor(
         env.release()
     }
 
-    private suspend fun process(lang: Lang, sentence: String, raw: FloatArray) {
+    private suspend fun process(lang: Lang, sentence: String, raw: FloatArray, prompts: List<String>) {
         _state.value = CreateVoiceState.Processing(lang)
         val outcome = try {
-            processor.process(raw, lang, sentence, if (lang == Lang.HI) null else firstEmbedding)
+            processor.process(raw, lang, sentence, if (lang == Lang.HI) null else firstEmbedding, prompts)
         } catch (e: MissingModelException) {
             _state.value = CreateVoiceState.MissingModels(e.packIds)
             return

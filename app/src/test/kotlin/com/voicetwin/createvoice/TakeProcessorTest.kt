@@ -63,7 +63,7 @@ class TakeProcessorTest {
     fun goodTake_accepted_refIs24kNormalised() = runTest {
         val asr = FakeAsr("$sentence and today I want to talk about trains")
         val out = processor(asr, FakeSpk(floatArrayOf(1f, 0f)), dispatcher = StandardTestDispatcher(testScheduler))
-            .process(raw(), Lang.EN, sentence, null)
+            .process(raw(), Lang.EN, sentence, null, emptyList())
         val take = (out as TakeOutcome.Accepted).take
         assertEquals(0.1, rms(take.ref24k), 0.001)
         assertEquals(asr.text, take.refText)
@@ -76,7 +76,7 @@ class TakeProcessorTest {
     @Test
     fun trimKeepsMargins() = runTest {
         val out = processor(FakeAsr(sentence), FakeSpk(floatArrayOf(1f)), dispatcher = StandardTestDispatcher(testScheduler))
-            .process(raw(), Lang.EN, sentence, null) as TakeOutcome.Accepted
+            .process(raw(), Lang.EN, sentence, null, emptyList()) as TakeOutcome.Accepted
         // 0.9–5.1 s at 24 kHz
         assertEquals(4.2 * 24000, out.take.ref24k.size.toDouble(), 2.0)
     }
@@ -85,7 +85,7 @@ class TakeProcessorTest {
     fun quietTake_rejectedBeforeAsr() = runTest {
         val asr = FakeAsr(sentence)
         val out = processor(asr, FakeSpk(floatArrayOf(1f)), dispatcher = StandardTestDispatcher(testScheduler))
-            .process(raw(rms = 0.001), Lang.EN, sentence, null)
+            .process(raw(rms = 0.001), Lang.EN, sentence, null, emptyList())
         assertEquals(listOf(RejectReason.TOO_QUIET), (out as TakeOutcome.Rejected).reasons)
         assertEquals(0, asr.calls)
     }
@@ -94,14 +94,14 @@ class TakeProcessorTest {
     fun noSpeech_rejected() = runTest {
         val silent = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = emptyList<IntRange>() }
         val out = processor(FakeAsr(sentence), FakeSpk(floatArrayOf(1f)), silent, StandardTestDispatcher(testScheduler))
-            .process(raw(), Lang.EN, sentence, null)
+            .process(raw(), Lang.EN, sentence, null, emptyList())
         assertEquals(listOf(RejectReason.NO_SPEECH), (out as TakeOutcome.Rejected).reasons)
     }
 
     @Test
     fun wrongSentence_rejectedConsent_withCer() = runTest {
         val out = processor(FakeAsr("the weather is lovely, let us go for a walk in the park today"), FakeSpk(floatArrayOf(1f)),
-            dispatcher = StandardTestDispatcher(testScheduler)).process(raw(), Lang.EN, sentence, null)
+            dispatcher = StandardTestDispatcher(testScheduler)).process(raw(), Lang.EN, sentence, null, emptyList())
         val r = out as TakeOutcome.Rejected
         assertEquals(listOf(RejectReason.CONSENT_MISMATCH), r.reasons)
         assertTrue(r.consentCer!! > 0.25f)
@@ -111,7 +111,7 @@ class TakeProcessorTest {
     @Test
     fun secondTake_differentSpeaker_rejected() = runTest {
         val out = processor(FakeAsr(sentence), FakeSpk(floatArrayOf(0f, 1f)), dispatcher = StandardTestDispatcher(testScheduler))
-            .process(raw(), Lang.EN, sentence, floatArrayOf(1f, 0f))
+            .process(raw(), Lang.EN, sentence, floatArrayOf(1f, 0f), emptyList())
         val r = out as TakeOutcome.Rejected
         assertEquals(listOf(RejectReason.SPEAKER_MISMATCH), r.reasons)
         assertEquals(0f, r.speakerSim!!, 1e-6f)
@@ -120,7 +120,7 @@ class TakeProcessorTest {
     @Test
     fun secondTake_sameSpeaker_accepted_simRecorded() = runTest {
         val out = processor(FakeAsr(sentence), FakeSpk(floatArrayOf(0.9f, 0.1f)), dispatcher = StandardTestDispatcher(testScheduler))
-            .process(raw(), Lang.EN, sentence, floatArrayOf(1f, 0f))
+            .process(raw(), Lang.EN, sentence, floatArrayOf(1f, 0f), emptyList())
         val a = out as TakeOutcome.Accepted
         assertTrue(a.take.speakerSim!! > 0.9f)
         assertEquals(2, a.embedding.size)
@@ -130,7 +130,7 @@ class TakeProcessorTest {
     fun missingModel_propagates() {
         val p = TakeProcessor(Provider { throw MissingModelException(listOf("silero-vad")) }, Provider { FakeAsr(sentence) },
             Provider { FakeSpk(floatArrayOf(1f)) }, Dispatchers.Unconfined)
-        assertThrows(MissingModelException::class.java) { runBlocking { p.process(raw(), Lang.EN, sentence, null) } }
+        assertThrows(MissingModelException::class.java) { runBlocking { p.process(raw(), Lang.EN, sentence, null, emptyList()) } }
     }
 
     @Test
@@ -141,7 +141,7 @@ class TakeProcessorTest {
         }
         val asr = FakeAsr("$sentence and more words here", promptText = "the morning train")
         val out = processor(asr, FakeSpk(floatArrayOf(1f)), twoSegs, StandardTestDispatcher(testScheduler))
-            .process(raw(toneSec = 8, gap = 4 * 48000 until 4 * 48000 + 19200), Lang.EN, sentence, null) as TakeOutcome.Accepted
+            .process(raw(toneSec = 8, gap = 4 * 48000 until 4 * 48000 + 19200), Lang.EN, sentence, null, emptyList()) as TakeOutcome.Accepted
         // span = 0.9–9.1 s; prompt = second segment 4.3–9.1 s (4.8 s) -> ref24k indices (4.3-0.9)*24000 ..
         val r = out.take.promptRange24k!!
         assertEquals(3.4 * 24000, r.first.toDouble(), 3.0)
@@ -158,9 +158,19 @@ class TakeProcessorTest {
         val long = object : SpeechDetector { override suspend fun segments(samples16k: FloatArray) = listOf(16000 until 144000) }
         val asr = FakeAsr(sentence, promptText = "i agree that this app")
         val out = processor(asr, FakeSpk(floatArrayOf(1f)), long, StandardTestDispatcher(testScheduler))
-            .process(raw(toneSec = 8), Lang.EN, sentence, null) as TakeOutcome.Accepted
+            .process(raw(toneSec = 8), Lang.EN, sentence, null, emptyList()) as TakeOutcome.Accepted
         val r = out.take.promptRange24k!!
         assertTrue((r.last - r.first + 1) / 24000.0 in 3.0..6.0)
         assertEquals("i agree that this app", out.take.promptAsr)
+    }
+
+    @Test
+    fun readTheShownSentences_refTextIsTheScript_asrTextIsWhatWasHeard() = runTest {
+        val prompts = listOf("I usually take a short walk after dinner.")
+        val heard = "i agree that this app may copy my voice and the morning train left the station early i usually take a short wok after diner"
+        val out = processor(FakeAsr(heard), FakeSpk(floatArrayOf(1f)), dispatcher = StandardTestDispatcher(testScheduler))
+            .process(raw(), Lang.EN, sentence, null, prompts) as TakeOutcome.Accepted
+        assertEquals("$sentence ${prompts[0]}", out.take.refText)
+        assertEquals(heard, out.take.asrText)
     }
 }

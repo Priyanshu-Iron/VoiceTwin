@@ -32,13 +32,13 @@ class TakeProcessorRealModelsTest {
     fun hindiTake_accepted_thenDifferentSpeakerEnglishTake_rejected() = runBlocking {
         assumeTrue(File(root, "test/hi.wav").canRead())
         val hiText = File(root, "test/hi.txt").readText().trim()
-        val hi = processor.process(take48("hi.wav"), Lang.HI, hiText, null)
+        val hi = processor.process(take48("hi.wav"), Lang.HI, hiText, null, emptyList())
         assertTrue("hi take: $hi", hi is TakeOutcome.Accepted)
         hi as TakeOutcome.Accepted
         assertTrue("cer ${hi.take.consentCer}", hi.take.consentCer < 0.25f)
 
         val enText = File(root, "test/en.txt").readText().trim()
-        val en = processor.process(take48("en.wav"), Lang.EN, enText, hi.embedding)
+        val en = processor.process(take48("en.wav"), Lang.EN, enText, hi.embedding, emptyList())
         assertTrue("en take: $en", en is TakeOutcome.Rejected)
         assertEquals(listOf(RejectReason.SPEAKER_MISMATCH), (en as TakeOutcome.Rejected).reasons)
     }
